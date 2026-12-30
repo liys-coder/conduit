@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import '../../librechat/widgets/librechat_composer_support.dart'
     show openLibreChatConnectionIfNeeded;
 import '../../tools/tool_sign_in_page.dart' show openToolSignInIfNeeded;
 
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -742,15 +745,40 @@ List<ComposerOverflowItem> buildComposerOverflowFilterItems({
   ];
 }
 
+Future<void> _setWebSearch(
+  WidgetRef ref,
+  bool selected,
+  VoidCallback? onSaveFailed,
+) async {
+  final context = ref.context;
+  final saved = await ref
+      .read(webSearchEnabledProvider.notifier)
+      .setFromComposer(selected);
+  if (!saved && context.mounted) {
+    if (onSaveFailed != null) {
+      onSaveFailed();
+      return;
+    }
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!.personalToolSettingsSaveFailed,
+      type: AdaptiveSnackBarType.error,
+    );
+  }
+}
+
 void setComposerOverflowSelection(
   WidgetRef ref, {
   required String actionId,
   required bool selected,
+  VoidCallback? onWebSearchSaveFailed,
 }) {
   switch (actionId) {
     case ComposerOverflowActionIds.webSearch:
-      ref.read(webSearchEnabledProvider.notifier).set(selected);
-      if (selected && !_webSearchCoexistsWithLocalTools(ref)) {
+      unawaited(_setWebSearch(ref, selected, onWebSearchSaveFailed));
+      if (selected &&
+          ref.read(selectedDirectWebSearchModeProvider) ==
+              DirectWebSearchMode.providerHosted) {
         _clearLocalMcpTools(ref);
       }
       return;
@@ -802,7 +830,8 @@ void setComposerOverflowSelection(
     }
     if (toolId.startsWith(kDirectMcpToolIdPrefix)) {
       ref.read(imageGenerationEnabledProvider.notifier).set(false);
-      if (!_webSearchCoexistsWithLocalTools(ref)) {
+      // Direct search derives temporary suppression from the selected tools.
+      if (ref.read(selectedDirectWebSearchModeProvider) == null) {
         ref.read(webSearchEnabledProvider.notifier).set(false);
       }
     }
@@ -813,12 +842,6 @@ void setComposerOverflowSelection(
   ref.read(selectedToolIdsProvider.notifier).set(current);
 }
 
-/// On-device web search is just another local tool, so it can run beside
-/// MCP tools; a provider-hosted search tool can't share their request.
-bool _webSearchCoexistsWithLocalTools(WidgetRef ref) =>
-    ref.read(selectedDirectWebSearchModeProvider) ==
-    DirectWebSearchMode.onDevice;
-
 void _clearLocalMcpTools(WidgetRef ref) {
   final tools = ref.read(selectedToolIdsProvider);
   ref
@@ -828,7 +851,11 @@ void _clearLocalMcpTools(WidgetRef ref) {
       );
 }
 
-void toggleComposerOverflowSelection(WidgetRef ref, String actionId) {
+void toggleComposerOverflowSelection(
+  WidgetRef ref,
+  String actionId, {
+  VoidCallback? onWebSearchSaveFailed,
+}) {
   final currentSelection = composerOverflowSelectionState(ref, actionId);
   if (currentSelection == null) {
     return;
@@ -838,13 +865,14 @@ void toggleComposerOverflowSelection(WidgetRef ref, String actionId) {
     ref,
     actionId: actionId,
     selected: !currentSelection,
+    onWebSearchSaveFailed: onWebSearchSaveFailed,
   );
 }
 
 bool? composerOverflowSelectionState(WidgetRef ref, String actionId) {
   switch (actionId) {
     case ComposerOverflowActionIds.webSearch:
-      return ref.read(webSearchEnabledProvider);
+      return ref.read(composerWebSearchProvider);
     case ComposerOverflowActionIds.imageGeneration:
       return ref.read(imageGenerationEnabledProvider);
     case ComposerOverflowActionIds.codeInterpreter:

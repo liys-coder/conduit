@@ -1130,7 +1130,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
           unawaited(_toggleNativeConnection(id));
           return;
         }
-        toggleComposerOverflowSelection(ref, id);
+        toggleComposerOverflowSelection(
+          ref,
+          id,
+          onWebSearchSaveFailed: _showWebSearchSaveFailure,
+        );
         return;
     }
   }
@@ -3471,7 +3475,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     return _nativeKeyboardAttachmentActions(
       l10n: l10n,
       webSearchAvailable: r(webSearchAvailableProvider),
-      webSearchEnabled: r(webSearchEnabledProvider),
+      webSearchEnabled: r(composerWebSearchProvider),
       imageGenerationAvailable: r(imageGenerationAvailableProvider),
       imageGenerationEnabled: r(imageGenerationEnabledProvider),
       availableTools: availableTools,
@@ -3801,7 +3805,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     ref.watch(openRouterImageListNeededProvider);
     for (final offered in <ProviderListenable<Object?>>[
       webSearchAvailableProvider,
-      webSearchEnabledProvider,
+      composerWebSearchProvider,
       imageGenerationAvailableProvider,
       imageGenerationEnabledProvider,
       codeInterpreterOfferProvider,
@@ -3856,7 +3860,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
     final hasDraft = _hasText || hasFiles;
 
-    final webSearchEnabled = ref.watch(webSearchEnabledProvider);
+    final webSearchEnabled = ref.watch(composerWebSearchProvider);
     final webSearchAvailable = ref.watch(webSearchAvailableProvider);
     final imageGenEnabled = ref.watch(imageGenerationEnabledProvider);
     final imageGenAvailable = ref.watch(imageGenerationAvailableProvider);
@@ -4092,8 +4096,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               ? CupertinoIcons.search
               : Icons.search;
           void handleTap() {
-            final notifier = ref.read(webSearchEnabledProvider.notifier);
-            notifier.set(!webSearchEnabled);
+            setComposerOverflowSelection(
+              ref,
+              actionId: ComposerOverflowActionIds.webSearch,
+              selected: !webSearchEnabled,
+              onWebSearchSaveFailed: _showWebSearchSaveFailure,
+            );
           }
 
           quickPills.add(
@@ -6313,6 +6321,14 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     if (!mounted) return;
     if (widget.nativePage?.composerNotice(message) ?? false) return;
     AdaptiveSnackBar.show(context, message: message, type: type);
+  }
+
+  void _showWebSearchSaveFailure() {
+    if (!mounted || _isDeactivated) return;
+    _showComposerNotice(
+      AppLocalizations.of(context)!.personalToolSettingsSaveFailed,
+      type: AdaptiveSnackBarType.error,
+    );
   }
 
   void _showRecordingSaveFailure(ComposerRecordingSession recording) {
