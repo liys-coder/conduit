@@ -1532,6 +1532,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             normalizedEvent = normalizedImage.image;
             normalizedBudget.add(normalizedImage.image.mediaType);
             break;
+          case DirectProgressUpdate():
           case DirectStreamDone():
             break;
         }
@@ -1565,15 +1566,20 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
               uiProjectionIsCurrent &&
               identical(visibleProjectionToken, uiProjectionToken);
           notifier.reconcileDirectStreamingMessageById(assistantMessageId);
-          // Not before the answer starts: a status takes the place of the
-          // sign that it is on its way.
-          if (leftOutStatus != null &&
-              !leftOutShown &&
-              directEventStartsAnswer(normalizedEvent)) {
-            leftOutShown = true;
+          if (directEventStartsAnswer(normalizedEvent)) leftOutShown = true;
+          final statusHistory = [
+            ...accumulator.statusHistory,
+            if (leftOutShown && leftOutStatus != null) leftOutStatus,
+          ];
+          final visibleStatusHistory =
+              (ref.read(chatMessagesProvider) as List<ChatMessage>)
+                  .where((message) => message.id == assistantMessageId)
+                  .firstOrNull
+                  ?.statusHistory;
+          if (!listEquals(visibleStatusHistory, statusHistory)) {
             notifier.updateMessageById(
               assistantMessageId,
-              (current) => withAttachmentsLeftOut(current, leftOutStatus),
+              (current) => current.copyWith(statusHistory: statusHistory),
             );
           }
           if (projectedEvent is DirectUsageUpdate) {
@@ -1768,6 +1774,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
         data: {'errorType': terminalFailure.runtimeType.toString()},
       );
     }
+    accumulator.finishProgress();
     final completedContent = accumulator.render(done: true);
     final visible = ownerIsActive
         ? (ref.read(chatMessagesProvider) as List<ChatMessage>)
@@ -1821,6 +1828,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
         ),
       ],
       sources: accumulator.sources,
+      statusHistory: [...accumulator.statusHistory, ?leftOutStatus],
       metadata: completedMetadata,
       usage: accumulator.usage,
       error: accumulator.error != null

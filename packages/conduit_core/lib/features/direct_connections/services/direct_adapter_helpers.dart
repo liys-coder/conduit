@@ -274,7 +274,7 @@ final class DirectStreamPace {
 bool directEventStartsAnswer(DirectStreamEvent event) => switch (event) {
   DirectContentDelta(:final content) => content.trim().isNotEmpty,
   DirectReasoningDelta(:final content) => content.trim().isNotEmpty,
-  DirectUsageUpdate() || DirectProviderMetadataUpdate() => false,
+  DirectUsageUpdate() || DirectProviderMetadataUpdate() || DirectProgressUpdate() => false,
   _ => true,
 };
 
