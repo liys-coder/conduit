@@ -15,6 +15,7 @@
 //! editor does not show), and tells every window with `workspace.changed`,
 //! which refreshes the section and an editor without edits.
 
+mod columns;
 pub mod editor;
 pub mod knowledge;
 pub mod model;
@@ -57,6 +58,7 @@ use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::WorkspaceSection;
 use crate::stores::rpc::Rpc;
+use crate::stores::session::SessionEvent;
 use crate::views::settings::controls::{self, Choice};
 
 pub use editor::{EditorEvent, ItemEditor};
@@ -278,6 +280,17 @@ impl EditorView {
         }
     }
 
+    /// It has nothing of its item to show ([`ItemEditor::unread`]).
+    fn unread(&self, cx: &App) -> bool {
+        match self {
+            Self::Model(e) => e.read(cx).unread().is_some(),
+            Self::Knowledge(e) => e.read(cx).unread().is_some(),
+            Self::Prompt(e) => e.read(cx).unread().is_some(),
+            Self::Tool(e) => e.read(cx).unread().is_some(),
+            Self::Skill(e) => e.read(cx).unread().is_some(),
+        }
+    }
+
     pub fn is_dirty(&self, cx: &App) -> bool {
         match self {
             Self::Model(e) => e.read(cx).is_dirty(cx),
@@ -350,7 +363,7 @@ impl WorkspacePane {
         stores.connection.update(cx, |c, _| {
             c.subscribe("workspace", &[events::WORKSPACE_CHANGED], vec![])
         });
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.subscribe_in(&search, window, |this, state, e: &InputEvent, _, cx| {
                 if matches!(e, InputEvent::Change) {
                     let query = state.read(cx).value().to_string();
@@ -370,24 +383,26 @@ impl WorkspacePane {
                     ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => {
                         this.refresh_all(cx);
                     }
-                    ConnectionEvent::Reachable => this.read_failed_again(cx),
+                    ConnectionEvent::Reachable => this.read_failed_again(window, cx),
                     _ => {}
                 },
+            ),
+            // The server is back while the network never went.
+            cx.subscribe_in(
+                &stores.session,
+                window,
+                |this, _, _: &SessionEvent, window, cx| this.read_failed_again(window, cx),
             ),
         ];
         // Another account's workspace: nothing of this one's stays.
         let mut account = active_account(&stores, cx);
-        let subscriptions = {
-            let mut subscriptions = subscriptions;
-            subscriptions.push(cx.observe(&stores.accounts, move |this, _, cx| {
-                let now = active_account(&this.stores, cx);
-                if now != account && this.stores.accounts.read(cx).list.is_some() {
-                    account = now;
-                    this.reset(cx);
-                }
-            }));
-            subscriptions
-        };
+        subscriptions.push(cx.observe(&stores.accounts, move |this, _, cx| {
+            let now = active_account(&this.stores, cx);
+            if now != account && this.stores.accounts.read(cx).list.is_some() {
+                account = now;
+                this.reset(cx);
+            }
+        }));
         let mut this = Self {
             stores,
             rpc,
@@ -535,20 +550,6 @@ impl WorkspacePane {
         });
         self.loads.insert(section, task);
         cx.notify();
-    }
-
-    /// The network came back, or the machine woke: each section whose
-    /// last read failed (and is not being read) is read once more.
-    fn read_failed_again(&mut self, cx: &mut Context<Self>) {
-        let failed: Vec<WorkspaceSection> = self
-            .lists
-            .iter()
-            .filter(|(_, l)| l.error.is_some() && !l.loading)
-            .map(|(s, _)| *s)
-            .collect();
-        for section in failed {
-            self.load(section, false, cx);
-        }
     }
 
     fn refresh_all(&mut self, cx: &mut Context<Self>) {
@@ -930,7 +931,7 @@ impl WorkspacePane {
                     }
                     Err(e) => {
                         log::warn!("workspace.toggle: {e}");
-                        let text = cx.l10n().error_message();
+                        let text = editor::failure_text(&e, cx.l10n());
                         s.toast(NoticeLevel::Error, text, cx);
                         s.load(section, false, cx);
                     }
@@ -1053,7 +1054,8 @@ impl WorkspacePane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.focus.is_focused(window) {
+        // They act on what the list shows, while it does.
+        if !self.focus.is_focused(window) || self.item_alone(window, cx) {
             return false;
         }
         let k = &e.keystroke;
@@ -1783,42 +1785,6 @@ impl WorkspacePane {
             })
             .into_any_element()
     }
-
-    fn editor_column(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.conduit().clone();
-        let r = t.roles;
-        let l = cx.l10n().clone();
-        match self.editors.get(&self.section).cloned() {
-            Some(editor) => {
-                let _ = window;
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .child(editor.any())
-                    .into_any_element()
-            }
-            None => div()
-                .id("workspace-no-selection")
-                .role(Role::Status)
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(8.))
-                .pb(px(conduit_components::window::TOOLBAR_HEIGHT))
-                .child(icon(section_icon(self.section), 28., r.text_faint))
-                .text_size(px(t.metrics.control))
-                .text_color(r.text_subtle)
-                .says(l.desktop_workspace_select_item())
-                .into_any_element(),
-        }
-    }
 }
 
 impl Focusable for WorkspacePane {
@@ -1836,7 +1802,8 @@ impl Render for WorkspacePane {
         let header = self.header(window, cx);
         let body = self.list_body(cx);
         let footer = self.footer(cx);
-        let editor = self.editor_column(window, cx);
+        let alone = self.item_alone(window, cx);
+        let editor = self.editor_column(alone, cx);
         let focus = self.focus.clone();
         div()
             .id("workspace-pane")
@@ -1867,24 +1834,27 @@ impl Render for WorkspacePane {
             .on_action(cx.listener(|this, a: &WorkspaceListMenu, window, cx| {
                 this.on_list_menu(a, window, cx)
             }))
-            .child(
-                div()
-                    .id("workspace-list")
-                    .role(Role::List)
-                    .aria_label(SharedString::from(crate::views::sidebar::workspace_label(
-                        section, &l,
-                    )))
-                    .w(px(LIST_WIDTH))
-                    .flex_none()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .border_r_1()
-                    .border_color(r.divider)
-                    .child(header)
-                    .child(body)
-                    .child(footer),
-            )
+            .when(!alone, |d| {
+                d.child(
+                    div()
+                        .id("workspace-list")
+                        .debug_selector(|| "workspace-list".into())
+                        .role(Role::List)
+                        .aria_label(SharedString::from(crate::views::sidebar::workspace_label(
+                            section, &l,
+                        )))
+                        .w(px(LIST_WIDTH))
+                        .flex_none()
+                        .h_full()
+                        .flex()
+                        .flex_col()
+                        .border_r_1()
+                        .border_color(r.divider)
+                        .child(header)
+                        .child(body)
+                        .child(footer),
+                )
+            })
             .child(editor)
     }
 }

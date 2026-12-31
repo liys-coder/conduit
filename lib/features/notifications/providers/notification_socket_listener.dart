@@ -37,6 +37,7 @@ import '../services/local_notification_service.dart';
 import '../services/notification_tap_router.dart';
 
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
+import 'package:conduit_core/features/notifications/services/in_app_banners.dart';
 import 'package:conduit_core/features/notifications/services/openable_notification.dart';
 
 import '../../../platform/native_chat_page.dart'
@@ -58,6 +59,7 @@ NotificationRouter notificationRouter(Ref ref) {
   // goes unseen, and the chat under it is not on screen.
   final screenPushed = ref.read(nativeScreenPushedProvider);
   late final NotificationRouter router;
+  _followActiveView(ref);
   router = NotificationRouter(
     readSettings: () => ref.read(appSettingsProvider),
     readActiveView: () => ref.read(activeViewProvider),
@@ -212,7 +214,7 @@ void _showInAppBanner(
   if (context == null) return;
   final l10n = currentAppLocalizations();
   final before = router.signOutMark(notification.scope);
-  AdaptiveSnackBar.show(
+  final notice = AdaptiveSnackBar.show(
     context,
     message: notificationBannerText(notification, l10n),
     type: AdaptiveSnackBarType.info,
@@ -226,6 +228,24 @@ void _showInAppBanner(
       ref.read(notificationTapRouterProvider).openNotification(notification),
     ),
   );
+  ref
+      .read(inAppBannersProvider)
+      .shown(
+        notification,
+        takeAway: notice.call,
+        isThere: () => notice.isThere,
+      );
+}
+
+/// Takes each banner away once what it is about is on screen.
+void _followActiveView(Ref ref) {
+  // The container's: nothing watches the router's provider, and a listener of
+  // its own would pause.
+  final views = ref.container.listen(
+    activeViewProvider,
+    (_, view) => ref.read(inAppBannersProvider).takeAway(view.isViewing),
+  );
+  ref.onDispose(views.close);
 }
 
 void _bumpChannelUnread(Ref ref, AppNotification notification) => ref
@@ -309,15 +329,23 @@ class NotificationSocketListener extends _$NotificationSocketListener {
     return NotificationScope.openWebUi(accountId).value;
   }
 
+  /// The replies that ran into an error and haven't ended yet.
+  final _withError = <String>{};
+
   void _onChatEvent(Map<String, dynamic> event) {
     final scope = _scope;
     if (scope == null) return;
-    final notification = _classifier.classifyChatEvent(
+    if (_classifier.replyWithError(event) case final id?) _withError.add(id);
+    var notification = _classifier.classifyChatEvent(
       event,
       currentUserId: _currentUserId,
       scope: scope,
     );
     if (notification != null) {
+      // One that has text all the same went on after its error.
+      if (_withError.remove(event['message_id']) && notification.body.isEmpty) {
+        notification = notification.copyWith(kind: NotificationKind.replyFailed);
+      }
       if (isTemporaryChat(notification.sourceId)) {
         unawaited(_routeUnmadeChat(notification));
       } else {

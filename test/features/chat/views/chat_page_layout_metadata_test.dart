@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/direct_connections/services/openrouter_file_annotations.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -13,6 +14,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/features/chat/views/chat_bottom_anchor_controller.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
+import 'package:conduit/features/chat/widgets/chat_scroll_to_latest_button.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
@@ -199,7 +201,7 @@ void main() {
       // Placed at the top and auto-following a streaming reply: as soon as its
       // text passes the composer by more than the show threshold.
       check(
-        debugShouldExposeScrollToLatestForTesting(
+        offersWayToLatest(
           hasScrollableContent: false,
           pinAutoFollowing: true,
           freeScrolling: false,
@@ -211,7 +213,7 @@ void main() {
         ),
       ).isTrue();
       check(
-        debugShouldExposeScrollToLatestForTesting(
+        offersWayToLatest(
           hasScrollableContent: true,
           pinAutoFollowing: true,
           freeScrolling: false,
@@ -225,7 +227,7 @@ void main() {
       // Finished (no longer following) and still running on below: it stays,
       // with the same hysteresis as anywhere else.
       check(
-        debugShouldExposeScrollToLatestForTesting(
+        offersWayToLatest(
           hasScrollableContent: true,
           pinAutoFollowing: false,
           freeScrolling: true,
@@ -237,7 +239,7 @@ void main() {
         ),
       ).isTrue();
       check(
-        debugShouldExposeScrollToLatestForTesting(
+        offersWayToLatest(
           hasScrollableContent: true,
           pinAutoFollowing: false,
           freeScrolling: true,
@@ -251,7 +253,7 @@ void main() {
       // While the pin is still moving into place, what lies below means
       // nothing yet, so the button never flashes during the move.
       check(
-        debugShouldExposeScrollToLatestForTesting(
+        offersWayToLatest(
           hasScrollableContent: true,
           pinAutoFollowing: true,
           freeScrolling: false,
@@ -266,7 +268,7 @@ void main() {
 
   test('latest button follows free-scroll ownership, not stale metrics', () {
     check(
-      debugShouldExposeScrollToLatestForTesting(
+      offersWayToLatest(
         hasScrollableContent: false,
         pinAutoFollowing: true,
         freeScrolling: false,
@@ -276,7 +278,7 @@ void main() {
       ),
     ).isFalse();
     check(
-      debugShouldExposeScrollToLatestForTesting(
+      offersWayToLatest(
         hasScrollableContent: true,
         pinAutoFollowing: true,
         freeScrolling: false,
@@ -286,7 +288,7 @@ void main() {
       ),
     ).isFalse();
     check(
-      debugShouldExposeScrollToLatestForTesting(
+      offersWayToLatest(
         hasScrollableContent: true,
         pinAutoFollowing: false,
         freeScrolling: true,
@@ -296,7 +298,7 @@ void main() {
       ),
     ).isFalse();
     check(
-      debugShouldExposeScrollToLatestForTesting(
+      offersWayToLatest(
         hasScrollableContent: true,
         pinAutoFollowing: false,
         freeScrolling: true,
@@ -306,7 +308,7 @@ void main() {
       ),
     ).isTrue();
     check(
-      debugShouldExposeScrollToLatestForTesting(
+      offersWayToLatest(
         hasScrollableContent: true,
         pinAutoFollowing: false,
         freeScrolling: false,
@@ -316,7 +318,7 @@ void main() {
       ),
     ).isFalse();
     check(
-      debugShouldExposeScrollToLatestForTesting(
+      offersWayToLatest(
         hasScrollableContent: true,
         pinAutoFollowing: false,
         freeScrolling: true,
@@ -326,7 +328,7 @@ void main() {
       ),
     ).isFalse();
     check(
-      debugShouldExposeScrollToLatestForTesting(
+      offersWayToLatest(
         hasScrollableContent: true,
         pinAutoFollowing: true,
         freeScrolling: true,
@@ -336,7 +338,7 @@ void main() {
       ),
     ).isFalse();
     check(
-      debugShouldExposeScrollToLatestForTesting(
+      offersWayToLatest(
         hasScrollableContent: true,
         pinAutoFollowing: false,
         freeScrolling: true,
@@ -349,28 +351,28 @@ void main() {
 
   test('latest button remains eligible while the composer is expanded', () {
     check(
-      debugShouldRenderScrollToLatestForTesting(
+      showsWayToLatest(
         requested: true,
         hasScrollableContent: true,
         hasMessages: true,
       ),
     ).isTrue();
     check(
-      debugShouldRenderScrollToLatestForTesting(
+      showsWayToLatest(
         requested: false,
         hasScrollableContent: true,
         hasMessages: true,
       ),
     ).isFalse();
     check(
-      debugShouldRenderScrollToLatestForTesting(
+      showsWayToLatest(
         requested: true,
         hasScrollableContent: false,
         hasMessages: true,
       ),
     ).isFalse();
     check(
-      debugShouldRenderScrollToLatestForTesting(
+      showsWayToLatest(
         requested: true,
         hasScrollableContent: true,
         hasMessages: false,
@@ -719,6 +721,35 @@ void main() {
     check(summary.last.groupMessageIds).deepEquals(['hermes-1', 'hermes-2']);
     check(summary[1].groupMessageIds).isEmpty();
     check(summary[2].groupMessageIds).isEmpty();
+  });
+
+  test('the layout signature reacts to whether a question goes again', () {
+    // The files' number stays as it is.
+    Object signature(String source, [List<String>? read]) =>
+        debugBuildChatListStableLayoutSignatureForTesting([
+          ChatMessage(
+            id: 'question',
+            role: 'user',
+            content: 'Read this',
+            timestamp: DateTime(2026),
+            files: [
+              {'source': source, 'url': 'tides'},
+            ],
+          ),
+          ChatMessage(
+            id: 'answer',
+            role: 'assistant',
+            content: 'High at six.',
+            timestamp: DateTime(2026),
+            metadata: {
+              if (read != null)
+                kOpenRouterFileAnnotationsMetadataKey: {'attachmentIds': read},
+            },
+          ),
+        ]);
+    const pdf = 'direct_openrouter_pdf';
+    check(signature('direct_local')).not((it) => it.equals(signature(pdf)));
+    check(signature(pdf)).not((it) => it.equals(signature(pdf, ['tides'])));
   });
 
   test('the layout signature reacts to the decision-card flag', () {

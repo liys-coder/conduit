@@ -3214,6 +3214,8 @@
   "@channelDelete": {
     "description": "Button label to delete a channel"
   },
+  "channelLeaveRefused": "Conduit nemohol opustiť „{channel}“. Skúste to znova.",
+  "channelDeleteRefused": "Conduit nemohol odstrániť „{channel}“. Skúste to znova.",
   "channelEdit": "Upraviť kanál",
   "@channelEdit": {
     "description": "Button label to edit channel details"
@@ -5444,6 +5446,8 @@
   "notificationDeviceChatGone": "Tento chat už v tomto zariadení nie je.",
   "notificationTemporaryChatGone": "Tento chat bol dočasný a už nie je k dispozícii.",
   "notificationsEnabledDescription": "Dostávať upozornenia, keď je aplikácia na pozadí a v aplikácii.",
+  "notificationOtherChatsTitle": "Ostatné chaty v tomto zariadení",
+  "notificationOtherChatsDescription": "Upozornenia chatov, ktoré nie sú uložené v Open WebUI.",
   "notificationsEnabledTitle": "Zapnúť upozornenia",
   "notificationsPermissionDenied": "Upozornenia sú vypnuté v systémových nastaveniach.",
   "notificationsSubtitle": "Upozornenia na odpovede, správy a dokončené odpovede",
@@ -5787,7 +5791,6 @@
   "hermesRoomRefreshFailed": "Miestnosť sa nepodarilo obnoviť.",
   "hermesRoomGone": "Táto miestnosť už nie je dostupná.",
   "hermesRoomNotRunning": "Hermes túto miestnosť teraz nespúšťa, takže nemôže prijímať správy.",
-  "hermesRoomSendUnclear": "Hermes správu nepotvrdil. Pošlite ju znova; nebude zverejnená dvakrát.",
   "hermesRoomStoppedCount": "{count, plural, =0{Nič nebežalo} =1{Zastavená 1 úloha} few{Zastavené {count} úlohy} many{Zastavené {count} úlohy} other{Zastavených {count} úloh}}",
   "@hermesRoomStoppedCount": {"placeholders": {"count": {"type": "int", "example": "2"}}},
   "hermesRoomRefused": "Hermes odmietol: {reason}",
@@ -6160,6 +6163,7 @@
   "noteReadOnlyNotice": "Táto poznámka je iba na čítanie. Môžete si ju prečítať, ale nie zmeniť.",
   "chatChangeRefused": "Server neprijal zmenu chatu „{title}“, preto tam nie je uložená.",
   "chatMoveRefused": "Server nepresunul chat „{title}“. Je opäť tam, kde bol.",
+  "chatDeleteRefused": "Server neodstránil chat „{title}“. Je opäť medzi vašimi chatmi.",
   "chatGoneFromServer": "Chat „{title}“ už na serveri nie je, preto sa tam zmena neuložila.",
   "chatChangesRefused": "Server neprijal zmeny viacerých chatov.",
   "noteDeleteRefused": "Conduit nemohol odstrániť „{title}“. Poznámku môžu odstrániť len ľudia, ktorí ju môžu upravovať.",
@@ -6250,7 +6254,7 @@
   "codeInterpreterDescription": "Spúšťajte kód na serveri na analýzu údajov a vytváranie súborov.",
   "codeInterpreterBrowserEngine": "Tento server spúšťa kód vo webovom prehliadači, čo Conduit zatiaľ nevie.",
   "codeInterpreterUnavailable": "Pre tento server, účet ani model nie je dostupný.",
-  "folderProjectSettings": "Nastavenia projektu",
+  "folderProjectSettings": "Nastavenia priečinka",
   "folderProjectSettingsDescription": "Predvolené hodnoty pre nové chaty v tomto priečinku. Server na každý chat v ňom použije jeho znalosti a systémový prompt.",
   "folderProjectModels": "Predvolené modely",
   "folderProjectModelsHint": "Nový chat sa začne prvým dostupným z týchto modelov.",
@@ -6265,8 +6269,8 @@
   "folderProjectKindCollection": "Znalostná báza",
   "folderProjectKindFile": "Súbor",
   "folderProjectKindNote": "Poznámka",
-  "folderProjectOwnerChanged": "Prihlásený účet sa zmenil, takže sa nič neuložilo. Znova otvor nastavenia projektu a pokračuj.",
-  "folderProjectReadOnly": "Tento zdieľaný priečinok je len na čítanie, takže jeho nastavenia projektu sa nedajú zmeniť.",
+  "folderProjectOwnerChanged": "Prihlásený účet sa zmenil, takže sa nič neuložilo. Znova otvor nastavenia priečinka a pokračuj.",
+  "folderProjectReadOnly": "Tento zdieľaný priečinok je len na čítanie, takže jeho nastavenia sa nedajú zmeniť.",
   "folderProjectGone": "Tento priečinok už nie je dostupný.",
   "folderProjectModelFallbackNotice": "Predvolený model tohto priečinka nie je dostupný, preto sa použije tvoj predvolený model.",
   "@folderProjectMoveUp": {"placeholders": {"name": {"type": "String"}}},
@@ -6713,7 +6717,7 @@
   "chatMergeErrorOwnerChanged": "Účet alebo chat sa zmenil, preto sa zlúčenie zastavilo.",
   "chatComparisonStopAnswerAction": "Zastaviť túto odpoveď",
   "chatMergeChooseDescription": "Vyberte odpovede na zlúčenie. Vyberte aspoň dve; pôvodné odpovede zostanú nezmenené.",
-  "folderProjectComparisonFallbackNotice": "Uložené modely tohto projektu sa nedajú použiť všetky, preto chat začína s menším počtom. Porovnanie používa presne dva.",
+  "folderProjectComparisonFallbackNotice": "Uložené modely tohto priečinka sa nedajú použiť všetky, preto chat začína s menším počtom. Porovnanie používa presne dva.",
   "advancedFeaturesFooter": "Pridá porovnanie modelov, nastavenia jednotlivých chatov, nastavenia nástrojov, naplánované úlohy, osobné pripojenia, webhooky a správu údajov. Vypnutím ich len skryjete; všetko, čo je už nastavené, ďalej funguje.",
   "profileAdvancedFooter": "Zobrazené, pretože v sekcii Chaty je zapnuté Pokročilé.",
   "advancedRequiredTitle": "Súčasť Pokročilého",
@@ -7344,6 +7348,7 @@
     }
   },
   "hermesMcpActionFailed": "Akcia MCP v Hermes zlyhala.",
+  "hermesMcpNotReloaded": "Uložené. Otvorené chaty Hermes zmenu možno ešte nemajú.",
   "hermesMcpKeepsValues": "Hermes uloží každú hodnotu pre {name}.",
   "@hermesMcpKeepsValues": {
     "placeholders": {
@@ -7648,6 +7653,8 @@
   "pushExplainSettingUp": "Conduit registruje toto zariadenie na serveri.",
   "pushExplainVerifying": "Server posiela na toto zariadenie skúšobné upozornenie.",
   "pushExplainNotificationsOff": "Push je nastavený, ale upozornenia sú pre tento účet vypnuté, takže sa nezobrazujú.",
+  "pushStatusOtherChatsOff": "Zapnuté · Upozornenia sú v tomto zariadení vypnuté",
+  "pushExplainOtherChatsOff": "Push je nastavený, ale upozornenia z Hermes sú v tomto zariadení vypnuté, takže sa nezobrazujú.",
   "pushExplainNeedsAdminSetup": "Push potrebuje na tomto serveri open source funkciu Conduit Push a nainštalovať ju môže iba správca. Pošlite správcovi odkaz na nastavenie.",
   "pushExplainCanInstall": "Push potrebuje na tomto serveri open source funkciu Conduit Push. Ste správca, takže ju môžete nainštalovať hneď.",
   "pushExplainUpdateAvailable": "Push funguje. Táto aplikácia obsahuje novšiu verziu funkcie Conduit Push.",

@@ -6,6 +6,14 @@ class Conversations extends _$Conversations {
   static const int _archivedPageSize = 200;
 
   int _databaseWatchGeneration = 0;
+
+  /// Whether the list is the demo's.
+  bool _ofDemo = false;
+
+  /// The chats of the demo that was left last, and which one it was: it can be back,
+  /// after a sign-in that was given up.
+  ({int run, List<Conversation> chats})? _demoLeft;
+  int _demoRun = 0;
   StreamSubscription<List<LocatedChatListEntry>>? _databaseSubscription;
   StreamSubscription<int>? _archivedCountSubscription;
   Future<void> _databaseWatchCancellation = Future<void>.value();
@@ -70,8 +78,23 @@ class Conversations extends _$Conversations {
       return const <Conversation>[];
     }
 
+    // The demo's chats are nowhere else. Not before the wait above: another read can
+    // begin during it.
+    if (_ofDemo && state.value != null) {
+      _demoLeft = (run: _demoRun, chats: state.value!);
+    }
+    _ofDemo = false;
+
     if (ref.watch(reviewerModeProvider)) {
-      final conversations = _demoConversations();
+      final run = ref.read(demoRunProvider);
+      final conversations = _demoLeft?.run == run
+          ? _demoLeft!.chats
+          : _demoConversations();
+      // At once: a read that begins before this one is through would take the rows
+      // of before for the demo's.
+      state = AsyncData(conversations);
+      _ofDemo = true;
+      _demoRun = run;
       // Force the next real database build to establish a fresh ownership
       // context. Demo rows must never become the retained fallback for a
       // production watch that fails before its first emission.
@@ -539,7 +562,8 @@ class Conversations extends _$Conversations {
     }
     final summary = current[index].copyWith(
       updatedAt: active.updatedAt,
-      messages: const [],
+      // The demo has them nowhere else.
+      messages: demoIsOn(ref.read) ? active.messages : const [],
     );
     _replaceState([...current]..[index] = summary);
     _writeEnvelope(summary, before: current[index], inBackground: true);
@@ -663,7 +687,7 @@ class Conversations extends _$Conversations {
         : _conversationIndexForSelection(current, id);
     final listed = index >= 0 ? current![index] : null;
     final db = _readDatabase(listed, identity);
-    final temporary = isTemporaryChat(rawId);
+    final temporary = isTemporaryChat(rawId) || demoIsOn(ref.read);
     if (db == null && !temporary) {
       return Future<void>.error(StateError('no database holds chat $rawId'));
     }
@@ -1077,6 +1101,19 @@ class Conversations extends _$Conversations {
   /// obsolete. Kept as a frozen no-op for callers.
   void trustConversation(String id) {}
 
+  /// The chats that [reads] says are read are stored so by now. The store's own
+  /// word of it comes a moment later.
+  void showStoredReads(bool Function(Conversation chat) reads) {
+    final current = state.asData?.value;
+    if (current == null) return;
+    _publishChanged([
+      for (final chat in current)
+        reads(chat) && (chat.lastReadAt?.isBefore(chat.updatedAt) ?? true)
+            ? chat.copyWith(lastReadAt: chat.updatedAt)
+            : chat,
+    ]);
+  }
+
   void _replaceState(List<Conversation> conversations) =>
       _publishChanged(_sortByUpdatedAt(conversations));
 
@@ -1210,7 +1247,7 @@ class Conversations extends _$Conversations {
         ChatMessage(
           id: 'demo-msg-1',
           role: 'assistant',
-          content: '**Welcome to Conduit Demo Mode**\n\nThis is a demo for app review - responses are pre-written, not from real AI.\n\nTry these features:\n• Send messages\n• Attach images\n• Use voice input\n• Switch models (tap header)\n• Create new chats (menu)\n\nAll features work offline. No server needed.',
+          content: '**Welcome to Conduit Demo Mode**\n\nThis is a demo for app review - responses are pre-written, not from real AI.\n\nTry these features:\n• Send messages\n• Switch models\n• Create new chats\n\nIt all works offline. No server needed.',
           timestamp: DateTime.now().subtract(const Duration(minutes: 10)),
           model: 'Gemma 2 Mini (Demo)',
           isStreaming: false,
@@ -1367,16 +1404,22 @@ final folderConversationSummariesProvider =
         // The server lists this user's own chats there too. Only one it does
         // not have yet, or not there, is missing.
         for (final entry in entries)
-          if (!isShared ||
-              isTemporaryChat(entry.id) ||
-              moving.containsKey(entry.id))
+          // Nor does the server list an archived one in its folder.
+          if (!entry.archived &&
+              (!isShared ||
+                  isTemporaryChat(entry.id) ||
+                  moving.containsKey(entry.id)))
             withChatStorageProvenance(
             conversationFromListEntry(entry),
             ChatStorageKind.openWebUi,
           ),
       ];
       if (remote.isEmpty) return local;
-      final localIds = {for (final c in local) c.id};
+      final localIds = {
+        for (final c in local) c.id,
+        for (final entry in entries)
+          if (entry.archived) entry.id,
+      };
       return [
         ...local,
         for (final c in remote)

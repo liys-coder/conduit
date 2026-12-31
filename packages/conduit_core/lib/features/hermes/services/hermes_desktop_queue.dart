@@ -1,5 +1,21 @@
 part of 'hermes_desktop_api_service.dart';
 
+/// The id of the newest of [rows], a session's as it was sent [question], 0 for none.
+/// Read a moment late, the newest is that question itself: it was not there before.
+int? hermesNewestRowBefore(List<Map<String, dynamic>> rows, Object? question) {
+  final newest = rows.lastOrNull;
+  final id = newest?['id'];
+  if (newest == null) return 0;
+  if (id is! int) return null;
+  final content = newest['content'];
+  return newest['role'] == 'user' &&
+          content is String &&
+          question is String &&
+          content.trim() == question.trim()
+      ? id - 1
+      : id;
+}
+
 /// The most sessions whose queue is kept; the least recently listed go.
 const int _kMaxHermesQueueListings = 64;
 
@@ -11,6 +27,7 @@ final class _HermesQueueListing {
     required this.sequence,
     required this.turns,
     this.own,
+    this.asked = const {},
   });
 
   final int socket;
@@ -27,6 +44,19 @@ final class _HermesQueueListing {
   /// [turns].
   final HermesQueuedTurn? own;
 
+  /// Those of [turns] that a person asked, which a chat shows as a question: no
+  /// automation's.
+  final Set<String> asked;
+
+  _HermesQueueListing without(String turnId) => _HermesQueueListing(
+    socket: socket,
+    epoch: epoch,
+    sequence: sequence,
+    own: own,
+    asked: asked,
+    turns: List.unmodifiable(turns.where((turn) => turn.id != turnId)),
+  );
+
   bool newerThan(String? epoch, int? sequence) =>
       epoch != null &&
       sequence != null &&
@@ -35,17 +65,247 @@ final class _HermesQueueListing {
       this.sequence! > sequence;
 }
 
+/// A message on its way into a queue. It is shown there from the press on, under
+/// its submission id until the gateway has named it. It can't be edited before
+/// that: an editor would lose its row to the gateway's.
+final class _HermesSentTurn {
+  _HermesSentTurn(String submissionId, String text)
+    : turn = HermesQueuedTurn(
+        id: submissionId,
+        text: text,
+        submissionId: submissionId,
+      );
+
+  final HermesQueuedTurn turn;
+
+  /// The gateway's id for it; null when it was not taken.
+  final Completer<String?> admitted = Completer<String?>();
+}
+
 /// Each session's listing, by runtime id.
-final class _HermesQueueListings
-    extends MapView<String, _HermesQueueListing> {
+final class _HermesQueueListings extends MapView<String, _HermesQueueListing> {
   _HermesQueueListings() : super({});
+
+  /// How far each session's events have come: their epoch and the newest number.
+  final Map<String, (String epoch, int sequence)> places = {};
 
   /// The submissions whose turns this client is telling in their chats. The
   /// gateway lists each as queued for the moment before it runs it.
   final Set<String> own = {};
+
+  /// The messages on their way, by stored session id, until the gateway tells
+  /// of them.
+  final Map<String, List<_HermesSentTurn>> sent = {};
+
+  /// The submissions queued from here, each until its turn begins or it is out of the
+  /// queue: with its session, once Hermes has said that it took it.
+  final Map<String, String?> queuedHere = {};
+
+  final started = StreamController<HermesStartedTurn>.broadcast();
+  StreamSubscription<HermesDesktopEvent>? starts;
+
+  void close(StreamController<String> changes) {
+    unawaited(changes.close());
+    unawaited(starts?.cancel());
+    unawaited(started.close());
+  }
 }
 
 extension _HermesDesktopQueueEvents on HermesDesktopApiService {
+  String _queueOf(String sessionId) =>
+      _bindings[sessionId]?.storedId ??
+      _storedIdForRuntime(sessionId) ??
+      sessionId;
+
+  /// Shows [text] in [sessionId]'s queue, where that is listed, while [submit]
+  /// takes it there under [submissionId], which gives the gateway's id for it.
+  Future<void> _whileSent(
+    String sessionId,
+    String submissionId,
+    String text,
+    Future<String?> Function() submit,
+  ) async {
+    final queue = _queueOf(sessionId);
+    if (queuedTurnsFor(queue) == null) {
+      await submit();
+      return;
+    }
+    final sent = _HermesSentTurn(submissionId, text);
+    (_queues.sent[queue] ??= []).add(sent);
+    _queueChanges.add(queue);
+    try {
+      sent.admitted.complete(await submit() ?? submissionId);
+    } on Object {
+      sent.admitted.complete(null);
+      _forgetSent(queue, (turn) => identical(turn, sent));
+      if (!_queueChanges.isClosed) _queueChanges.add(queue);
+      rethrow;
+    }
+  }
+
+  Future<void> _runtimeQueue(String storedId, String text) async {
+    // Sent again under the same submission id after a lost answer, the
+    // prompt is still queued once.
+    final submissionId = const Uuid().v4();
+    return _fromHere(storedId, submissionId, () => _whileSent(storedId, submissionId, text, () async {
+      final binding = await _resume(storedId);
+      if (!_canonical) {
+        await _queueByWords(storedId, binding, text);
+        return null;
+      }
+      Future<String?> submit(HermesSessionBinding binding) async {
+        final admitted = await _rpc.request<Object?>(
+          'prompt.submit',
+          params: {
+            'session_id': binding.runtimeId,
+            'text': text,
+            'queued': true,
+            'submission_id': submissionId,
+            ..._sessionScope(binding.storedId),
+          },
+        );
+        return admitted is Map
+            ? validateHermesOpaqueIdentifier(admitted['admission_id'])
+            : null;
+      }
+
+      try {
+        return await submit(binding);
+      } on HermesDesktopRpcException catch (error) {
+        if (!error.deliveryAmbiguous) rethrow;
+        return submit((await _resumeSnapshot(storedId, refresh: true)).binding);
+      }
+    }));
+  }
+
+  /// Runs [queues], which queues submission [id] from here: until then no list has it.
+  /// [took] tells of an answer whether Hermes has it, or may have.
+  Future<T> _fromHere<T>(
+    String storedId,
+    String id,
+    Future<T> Function() queues, [
+    bool Function(T answer)? took,
+  ]) async {
+    final mine = _queues.queuedHere..[id] = null;
+    var has = false;
+    try {
+      final answer = await queues();
+      has = took?.call(answer) ?? true;
+      return answer;
+    } finally {
+      // Its turn can have begun by now.
+      if (!has) {
+        mine.remove(id);
+      } else if (mine.containsKey(id)) {
+        mine[id] = _queueOf(storedId);
+      }
+    }
+  }
+
+  /// Queues [text] on a gateway without submission ids.
+  Future<void> _queueByWords(
+    String storedId,
+    HermesSessionBinding binding,
+    String text,
+  ) async {
+    final baseline = await _matchingPromptMarkers(storedId, text);
+    try {
+      await _rpc.request<Object?>(
+        'prompt.submit',
+        params: {
+          'session_id': binding.runtimeId,
+          'text': text,
+          'queued': true,
+          ..._sessionScope(binding.storedId),
+        },
+      );
+    } on HermesDesktopRpcException catch (error) {
+      if (!error.deliveryAmbiguous ||
+          !await _ambiguousPromptWasAccepted(storedId, text, baseline)) {
+        rethrow;
+      }
+    }
+  }
+
+  bool _forgetSent(String queue, bool Function(_HermesSentTurn sent) test) {
+    final sent = _queues.sent[queue];
+    if (sent == null) return false;
+    final before = sent.length;
+    sent.removeWhere(test);
+    if (sent.isEmpty) _queues.sent.remove(queue);
+    return sent.length != before;
+  }
+
+  /// The gateway's id for the shown turn [turnId], waited for while it is on
+  /// its way; null when it was not taken.
+  Future<String?> _admittedId(String storedId, String turnId) async {
+    final sent = _queues.sent[_queueOf(storedId)]
+        ?.where((sent) => sent.turn.id == turnId)
+        .firstOrNull;
+    return sent == null ? turnId : await sent.admitted.future;
+  }
+
+  /// How far session [runtimeId]'s events have come on this socket: their domain (the
+  /// session and its epoch) and the newest number. What comes after belongs to a turn
+  /// sent now.
+  ((String, String?)?, int?) _knownPlace(String runtimeId) =>
+      switch (_queues.places[runtimeId]) {
+        (final epoch, final sequence) => ((runtimeId, epoch), sequence),
+        null => (null, null),
+      };
+
+  void _notePlace(String? runtimeId, String? epoch, int? sequence) {
+    if (runtimeId == null || epoch == null || sequence == null) return;
+    final places = _queues.places;
+    final known = places.remove(runtimeId);
+    if (places.length >= _kMaxHermesQueueListings) {
+      places.remove(places.keys.first);
+    }
+    places[runtimeId] = known != null && known.$1 == epoch && known.$2 > sequence
+        ? known
+        : (epoch, sequence);
+  }
+
+  /// Notes what a session authority's [event] tells of its session: how far that has
+  /// come, and with every change its whole queue.
+  void _noteSessionEvent(HermesDesktopEvent event) {
+    if (!_rpc.sessionAuthority) return;
+    _notePlace(event.sessionId, event.replayEpoch, event.seq);
+    if (event.type != 'session.info') return;
+    _adoptQueue(
+      event.sessionId,
+      event.payload['pending'],
+      epoch: event.replayEpoch,
+      sequence: event.seq,
+    );
+  }
+
+  /// Takes the queue of a snapshot that [socket] answered. Before any wait: a
+  /// list another socket answered is never stamped as the current one's.
+  void _adoptSnapshotQueue(
+    String runtimeId,
+    Map<String, dynamic> snapshot, {
+    required String storedId,
+    required int socket,
+    String from = 'resume',
+  }) {
+    if (!_canonical || socket != _rpc.socketGeneration) return;
+    final epoch = snapshot['replay_epoch']?.toString();
+    final sequence = switch (snapshot['last_sequence']) {
+      final int sequence => sequence,
+      _ => null,
+    };
+    _notePlace(runtimeId, epoch, sequence);
+    _adoptQueue(
+      runtimeId,
+      snapshot['pending'],
+      storedId: storedId,
+      from: from,
+      epoch: epoch,
+      sequence: sequence,
+    );
+  }
+
   /// Takes a session's `pending` list (a resume's snapshot, a
   /// `session.info` event) as its queue. Rows the gateway already runs
   /// (`started`, a steer handed to the running turn, `unknown`) are not
@@ -94,7 +354,9 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
             ),
     ];
     HermesQueuedTurn? own;
-    if (!rows.any((row) => const {'started', 'unknown'}.contains(row['status']))) {
+    if (!rows.any(
+      (row) => const {'started', 'unknown'}.contains(row['status']),
+    )) {
       final next = rows.where((row) => row['status'] == 'queued').firstOrNull;
       final id = next?['input_id'];
       if (_queues.own.contains(id)) {
@@ -112,8 +374,26 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
       sequence: sequence,
       turns: List.unmodifiable(turns),
       own: own,
+      asked: {
+        for (final row in rows)
+          if (row['automation'] != true && row['display_kind'] == null)
+            '${row['admission_id']}',
+      },
     );
-    if (known == null ||
+    // Told of here, whatever became of them, or taken before this list was made.
+    final queue = storedId ?? _storedIdForRuntime(runtime) ?? runtime;
+    _queues.queuedHere.removeWhere(
+      (id, session) =>
+          session == queue && !rows.any((row) => row['input_id'] == id),
+    );
+    final told = _forgetSent(
+      queue,
+      (sent) =>
+          sent.admitted.isCompleted ||
+          rows.any((row) => row['input_id'] == sent.turn.submissionId),
+    );
+    if (told ||
+        known == null ||
         known.socket != socket ||
         !_sameTurns(known.turns, turns)) {
       // Names neither the session nor its words: enough to tell next time
@@ -128,8 +408,40 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
           'sequence': ?sequence,
         },
       );
-      _queueChanges.add(storedId ?? _storedIdForRuntime(runtime) ?? runtime);
+      _queueChanges.add(queue);
     }
+  }
+
+  /// A turn that waited runs now: it is out of the queue in the same step in which
+  /// its chat hears of it. A turn sent from here has a run already.
+  void _turnBegan(HermesDesktopEvent event) {
+    if (event.type != 'message.start' || !_rpc.sessionAuthority) return;
+    final runtime = event.sessionId;
+    final listing = _queues[runtime];
+    final turn = listing?.turns
+        .where((turn) => turn.id == event.admissionId)
+        .firstOrNull;
+    if (runtime == null ||
+        listing == null ||
+        turn == null ||
+        _queues.own.contains(turn.submissionId)) {
+      return;
+    }
+    _queues[runtime] = listing.without(turn.id);
+    final here = _queues.queuedHere.containsKey(turn.submissionId);
+    _queues.queuedHere.remove(turn.submissionId);
+    final queue = _storedIdForRuntime(runtime) ?? runtime;
+    if (listing.asked.contains(turn.id) && !_queues.started.isClosed) {
+      _queues.started.add(
+        HermesStartedTurn(
+          storedId: queue,
+          turn: turn,
+          socket: _rpc.socketGeneration,
+          queuedHere: here,
+        ),
+      );
+    }
+    _queueChanges.add(queue);
   }
 
   /// Turn [submissionId] is told no more in its chat. Where [error] doesn't know
@@ -149,6 +461,8 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
         epoch: listing.epoch,
         sequence: listing.sequence,
         turns: List.unmodifiable([own, ...listing.turns]),
+        // Its own question is in its chat already.
+        asked: listing.asked.difference({own.id}),
       );
       _queueChanges.add(_storedIdForRuntime(runtime) ?? runtime);
     }
@@ -158,7 +472,9 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
   /// queue is read again before it is shown. Every chat this client attached hears it, a read still out on that
   /// socket included.
   void _forgetQueuesOnDisconnect() {
-    _queues.clear();
+    _queues
+      ..clear()
+      ..places.clear();
     // A socket that never opened (the gateway is down) changes nothing: a
     // read again would only fail again. The next socket that opens says so.
     if (_queueReadySocket != _rpc.socketGeneration) return;
@@ -170,6 +486,7 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
   /// (no gateway then) is read on it.
   void _announceQueuesOnConnect() {
     _queueReadySocket = _rpc.socketGeneration;
+    _queues.starts ??= _rpc.events.listen(_turnBegan);
     _queueChats().forEach(_queueChanges.add);
   }
 
@@ -236,7 +553,8 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
 /// null, and nothing is kept in its place.
 extension HermesDesktopQueue on HermesDesktopApiService {
   /// [storedId]'s queued turns as the gateway last listed them on this
-  /// socket; null when not read on it yet (read it with [readQueue]).
+  /// socket, and those on their way there; null when not read on it yet (read
+  /// it with [readQueue]).
   List<HermesQueuedTurn>? queuedTurnsFor(String storedId) {
     final runtime = _bindings[storedId]?.runtimeId;
     final listing = runtime == null ? null : _queues[runtime];
@@ -245,12 +563,50 @@ extension HermesDesktopQueue on HermesDesktopApiService {
         listing.socket != _rpc.socketGeneration) {
       return null;
     }
-    return listing.turns;
+    final sent = _queues.sent[_queueOf(storedId)];
+    if (sent == null) return listing.turns;
+    return List.unmodifiable([
+      ...listing.turns,
+      for (final sent in sent) sent.turn,
+    ]);
   }
 
   /// Ids of chats (stored or runtime) whose queue changed, or must be read
   /// again ([isSameChat] matches them).
   Stream<String> get queueChanges => _queueChanges.stream;
+
+  /// The turns that begin and are followed by no run here yet ([followTurn]).
+  /// Where nobody follows one, its chat is read again once it is over.
+  Stream<HermesStartedTurn> get startedTurns => _queues.started.stream;
+
+  /// The answer to [started], from its first event on, as a turn sent from here
+  /// has it.
+  Future<HermesResponseStream> followTurn(
+    HermesStartedTurn started, {
+    CancelToken? cancelToken,
+  }) => _runtimeStreamDesktopResponse(
+    HermesChatInput.text(started.turn.text),
+    sessionId: started.storedId,
+    options: const HermesDesktopSessionOptions(),
+    cancelToken: cancelToken,
+    follows: started,
+  );
+
+  /// Stops [started] at Hermes, followed or not.
+  Future<void> stopTurn(HermesStartedTurn started) async {
+    try {
+      await _canonicalInterrupt(
+        await _resume(started.storedId),
+        admissionId: started.turn.id,
+      );
+    } catch (error) {
+      DebugLogger.warning(
+        'started-turn-not-stopped',
+        scope: 'hermes/queue',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
 
   /// Reads [storedId]'s queue from the gateway, attaching the chat on this
   /// socket so later changes come as events. Null when the gateway lists
@@ -281,6 +637,23 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     String? submissionId,
   }) async {
     final id = submissionId ?? const Uuid().v4();
+    return _fromHere(
+      storedId,
+      id,
+      () => _editQueued(storedId, turnId, text, id),
+      (result) => const {
+        HermesQueueOutcome.done,
+        HermesQueueOutcome.unknown,
+      }.contains(result.outcome),
+    );
+  }
+
+  Future<HermesQueueEditResult> _editQueued(
+    String storedId,
+    String turnId,
+    String text,
+    String id,
+  ) async {
     var binding = await _resume(storedId);
     if (!_canonical) {
       return (outcome: HermesQueueOutcome.unsupported, submissionId: id);
@@ -331,6 +704,9 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     String storedId,
     String turnId,
   ) async {
+    final admitted = await _admittedId(storedId, turnId);
+    if (admitted == null) return HermesQueueOutcome.gone;
+    turnId = admitted;
     var binding = await _resume(storedId);
     if (!_canonical) return HermesQueueOutcome.unsupported;
     for (var attempt = 0; ; attempt++) {

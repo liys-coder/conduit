@@ -35,6 +35,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_manager.dart';
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -52,6 +53,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -60,13 +62,20 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryExecutor, QueryInterceptor, driftRuntimeOptions;
+    show
+        ApplyInterceptor,
+        QueryExecutor,
+        QueryInterceptor,
+        driftRuntimeOptions,
+        Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:riverpod/misc.dart';
 import 'package:test/test.dart';
 
 import 'package:conduit_core/testing.dart';
+
+part 'mark_all_read_cases.dart';
 
 /// Fails the read marks' writes: every one, or only the first [fails].
 final class _FailingReadMarks extends QueryInterceptor {
@@ -500,8 +509,9 @@ void main() {
     int updatedAt = 100,
     bool pinned = false,
     bool archived = false,
-  }) {
-    return serverDb.chatsDao.upsertServerChat(
+    String? owner,
+  }) async {
+    await serverDb.chatsDao.upsertServerChat(
       rows: _rows(
         id,
         title: title,
@@ -510,6 +520,9 @@ void main() {
         archived: archived,
       ),
     );
+    if (owner == null) return;
+    await (serverDb.update(serverDb.chats)..where((t) => t.id.equals(id)))
+        .write(ChatsCompanion(userId: Value(owner)));
   }
 
   List<Conversation> listed(ProviderContainer container) =>
@@ -791,7 +804,7 @@ void main() {
     for (final selection in <String>['chat-s', _openWebUiScoped('chat-s')]) {
       test('an Open WebUI chat ($selection) is deleted on the server by its '
           'raw id, leaves the list, and closes when it is the open '
-          'one', () async {
+          'one, all at once; its files go once the server took it', () async {
         final api = _MutationApi();
         final container = containerWith(
           pulls: <String>[],
@@ -814,19 +827,36 @@ void main() {
           final box = container.read(attachedFilesProvider.notifier)
             ..addRemoteFile(_pdf);
 
-          await deleteConversation(container, selection);
+          final (:gone) = await deleteConversation(container, selection);
 
-          expect(box.everywhere, isEmpty);
-          expect(api.deleteCalls, ['chat-s']);
           expect(listed(container), isEmpty);
-          await waitUntil(
-            () async => await serverDb.chatsDao.getChat('chat-s') == null,
-          );
+          expect((await serverDb.chatsDao.getChat('chat-s'))!.deleted, isTrue);
+          expect(await serverDb.outboxDao.waitsForDelete('chat-s'), isTrue);
+          expect(api.deleteCalls, isEmpty);
           expect(container.read(activeConversationProvider), isNull);
           expect(container.read(chatMessagesProvider), isEmpty);
+
+          expect(box.everywhere, isNotEmpty);
+          await serverDb.chatsDao.purgeReconciledChat('chat-s');
+          expect(await gone, isTrue);
+          expect(box.everywhere, isEmpty);
         });
       });
     }
+
+    test('the server\'s answer may come once the app is gone', () async {
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(_MutationApi()),
+      );
+      await seedServer('chat-s', title: 'Server');
+      await container.read(conversationsProvider.future);
+      final (:gone) = await deleteConversation(container, 'chat-s');
+      container.dispose();
+      await serverDb.chatsDao.purgeReconciledChat('chat-s');
+      expect(await gone, isTrue);
+      await pumpEventQueue();
+    });
 
     test('another chat opened while the delete ran stays open', () async {
       final api = _MutationApi()
@@ -838,7 +868,7 @@ void main() {
       );
 
       await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
+        await seedServer('chat-s', title: 'Server', owner: 'mara');
         await container.read(conversationsProvider.future);
         container
             .read(activeConversationProvider.notifier)
@@ -924,7 +954,7 @@ void main() {
       });
     }
 
-    test('a refused server delete keeps the chat listed', () async {
+    test('a refused delete of somebody else\'s chat keeps it listed', () async {
       final api = _MutationApi()..failure = Exception('offline');
       final container = containerWith(
         pulls: <String>[],
@@ -932,7 +962,7 @@ void main() {
       );
 
       await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
+        await seedServer('chat-s', title: 'Server', owner: 'mara');
         await container.read(conversationsProvider.future);
 
         await expectLater(
@@ -1003,7 +1033,7 @@ void main() {
       });
     });
 
-    test('pins an Open WebUI chat through the API with the raw id', () async {
+    test('pins an Open WebUI chat at once, and queues it for the server', () async {
       final pulls = <String>[];
       final api = _MutationApi();
       final container = containerWith(
@@ -1027,51 +1057,15 @@ void main() {
 
         await pinConversation(ref, _openWebUiScoped('chat-s'), true);
 
-        // The scoped selection is decoded before it reaches the network.
-        expect(api.pinCalls, [(id: 'chat-s', value: true)]);
+        expect(api.pinCalls, isEmpty);
+        expect(
+          (await serverDb.outboxDao.pendingChatEdits('chat-s')).pin,
+          isTrue,
+        );
         expect(listed(container).single.pinned, isTrue);
         expect(container.read(activeConversationProvider)!.pinned, isTrue);
-        expect(pulls, ['cache-refresh']);
-        // updateConversationFromRemote also persists the envelope change.
-        await waitUntil(
-          () async => (await serverDb.chatsDao.getChat('chat-s'))!.pinned,
-        );
-      });
-    });
-
-    test('a failing API pin rethrows and leaves every projection '
-        'untouched', () async {
-      final pulls = <String>[];
-      final api = _MutationApi()..failure = Exception('pin failed');
-      final container = containerWith(
-        pulls: pulls,
-        apiOverride: apiServiceProvider.overrideWithValue(api),
-      );
-      final ref = container;
-
-      await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
-        await container.read(conversationsProvider.future);
-        container
-            .read(activeConversationProvider.notifier)
-            .set(
-              _conversation(
-                'chat-s',
-                title: 'Server',
-                storage: ChatStorageKind.openWebUi,
-              ),
-            );
-
-        await expectLater(
-          pinConversation(ref, _openWebUiScoped('chat-s'), true),
-          throwsA(isA<Exception>()),
-        );
-
-        // Pin has no optimistic write, so a failure needs no rollback.
-        expect(listed(container).single.pinned, isFalse);
-        expect(container.read(activeConversationProvider)!.pinned, isFalse);
-        expect((await serverDb.chatsDao.getChat('chat-s'))!.pinned, isFalse);
         expect(pulls, isEmpty);
+        expect((await serverDb.chatsDao.getChat('chat-s'))!.pinned, isTrue);
       });
     });
 
@@ -1911,207 +1905,14 @@ void main() {
     });
   });
 
-  group('markAllConversationsRead', () {
-    Future<int?> storedReadAt(AppDatabase db, String id) async =>
-        (await db.chatsDao.getChat(id))!.lastReadAt;
-
-    final signedIn = currentUserProvider2.overrideWithValue(
-      const User(
-        id: 'me',
-        username: 'me',
-        email: 'me@example.test',
-        role: 'user',
-      ),
-    );
-
-    test('with no signed-in user known yet, nothing is sent and nothing is '
-        'marked', () async {
-      final api = _MutationApi();
-      final container = containerWith(
-        pulls: <String>[],
-        apiOverride: apiServiceProvider.overrideWithValue(api),
-      );
-      await seedServer('dated', title: 'Dated', updatedAt: 100);
-
-      await check(markAllConversationsRead(container)).throws<StateError>();
-      check(api.markAllReadCalls).equals(0);
-      check(await storedReadAt(serverDb, 'dated')).isNull();
-    });
-
-    test("with LibreChat in charge, its chats here alone, and nothing sent "
-        'to Open WebUI', () async {
-      final api = _MutationApi();
-      final libreChat = AppDatabase(NativeDatabase.memory());
-      addTearDown(libreChat.close);
-      await libreChat.chatsDao.upsertServerChat(
-        rows: _rows('lc', title: 'LibreChat', updatedAt: 80),
-      );
-      final container = containerWith(
-        pulls: <String>[],
-        apiOverride: apiServiceProvider.overrideWithValue(api),
-        extraOverrides: [
-          primaryAccountKindProvider.overrideWithValue(
-            PrimaryAccountKind.libreChat,
-          ),
-          libreChatDatabaseProvider.overrideWithValue(libreChat),
-        ],
-      );
-      await seedServer('dated', title: 'Dated', updatedAt: 100);
-
-      await markAllConversationsRead(container);
-
-      check(api.markAllReadCalls).equals(0);
-      check(await storedReadAt(libreChat, 'lc')).equals(80);
-      check(await storedReadAt(serverDb, 'dated')).isNull();
-    });
-    test("reads the account's active chats after the server has, as the "
-        'server reads them', () async {
-      final api = _MutationApi();
-      final container = containerWith(
-        pulls: <String>[],
-        apiOverride: apiServiceProvider.overrideWithValue(api),
-        extraOverrides: [signedIn],
-      );
-      await seedServer('dated', title: 'Dated', updatedAt: 100);
-      await seedServer('old', title: 'Old', updatedAt: 90, archived: true);
-      await seedDirect('device', title: 'On this device');
-
-      await markAllConversationsRead(container);
-
-      check(api.markAllReadCalls).equals(1);
-      check(await storedReadAt(serverDb, 'dated')).equals(100);
-      // Open WebUI's own leaves archived chats as they were.
-      check(await storedReadAt(serverDb, 'old')).isNull();
-      // Only the account in charge: the on-device chats are another store.
-      check(await storedReadAt(directDb, 'device')).isNull();
-    });
-
-    test('a Mark as Unread pressed while it is out reaches the server after '
-        'it, so the server keeps it unread', () async {
-      final api = _MutationApi()..markAllGate = Completer<void>();
-      final container = containerWith(
-        pulls: <String>[],
-        apiOverride: apiServiceProvider.overrideWithValue(api),
-        extraOverrides: [signedIn],
-      );
-      await seedServer('dated', title: 'Dated', updatedAt: 100);
-      await listShows(container, (l) => l.any((c) => c.id == 'dated'));
-
-      final all = markAllConversationsRead(container);
-      await api.markAllArrived.future;
-      final unread = markConversationUnread(
-        container,
-        _openWebUiScoped('dated'),
-      );
-      await pumpEventQueue();
-      // Behind the bulk read, still out.
-      check(api.serverWrites).deepEquals(['mark all']);
-
-      api.markAllGate!.complete();
-      await all;
-      await unread;
-      check(api.serverWrites).deepEquals(['mark all', 'unread dated']);
-    });
-
-    test("the account's client replaced while it is out: a Mark as Unread "
-        'sent on the new one still reaches the server after it', () async {
-      final before = _MutationApi()..markAllGate = Completer<void>();
-      final after = _MutationApi();
-      // As the app's provider: a renewed token builds another client.
-      final container = containerWith(
-        pulls: <String>[],
-        apiOverride: apiServiceProvider.overrideWith(
-          (ref) => ref.watch(apiAuthTokenMirrorProvider) == 'renewed'
-              ? after
-              : before,
-        ),
-        extraOverrides: [signedIn],
-      );
-      await seedServer('dated', title: 'Dated', updatedAt: 100);
-      await listShows(container, (l) => l.any((c) => c.id == 'dated'));
-
-      final all = markAllConversationsRead(container);
-      await before.markAllArrived.future;
-      container.read(apiAuthTokenMirrorProvider.notifier).set('renewed', account: null);
-      check(container.read(apiServiceProvider)).identicalTo(after);
-      final unread = markConversationUnread(
-        container,
-        _openWebUiScoped('dated'),
-      );
-      await pumpEventQueue();
-      check(after.serverWrites, because: 'behind the bulk read').isEmpty();
-
-      before.markAllGate!.complete();
-      await all;
-      await unread;
-      check(after.serverWrites).deepEquals(['unread dated']);
-    });
-
-    test("the account's client retired while a Mark as Unread waits: it "
-        'is sent on the client the account has when its turn comes', () async {
-      final before = _MutationApi()..markAllGate = Completer<void>();
-      final after = _MutationApi();
-      // As the app's provider: a renewed token builds another client and
-      // closes the old one to new requests.
-      final container = containerWith(
-        pulls: <String>[],
-        apiOverride: apiServiceProvider.overrideWith((ref) {
-          final api = ref.watch(apiAuthTokenMirrorProvider) == 'renewed'
-              ? after
-              : before;
-          ref.onDispose(api.dispose);
-          return api;
-        }),
-        extraOverrides: [signedIn],
-      );
-      await seedServer('dated', title: 'Dated', updatedAt: 100);
-      await listShows(container, (l) => l.any((c) => c.id == 'dated'));
-
-      final all = markAllConversationsRead(container);
-      await before.markAllArrived.future;
-      final unread = markConversationUnread(
-        container,
-        _openWebUiScoped('dated'),
-      );
-      await pumpEventQueue();
-      container.read(apiAuthTokenMirrorProvider.notifier).set('renewed', account: null);
-      check(container.read(apiServiceProvider)).identicalTo(after);
-      check(before.isDisposed).isTrue();
-
-      before.markAllGate!.complete();
-      await all;
-      await unread;
-      check(before.serverWrites).deepEquals(['mark all']);
-      check(after.serverWrites).deepEquals(['unread dated']);
-    });
-
-    test('a refused one marks nothing here', () async {
-      final api = _MutationApi()..failure = StateError('refused');
-      final container = containerWith(
-        pulls: <String>[],
-        apiOverride: apiServiceProvider.overrideWithValue(api),
-        extraOverrides: [signedIn],
-      );
-      await seedServer('dated', title: 'Dated', updatedAt: 100);
-
-      await check(markAllConversationsRead(container)).throws<StateError>();
-      check(await storedReadAt(serverDb, 'dated')).isNull();
-    });
-
-    test('on-device chats, with no server, are read here', () async {
-      final container = containerWith(
-        pulls: <String>[],
-        extraOverrides: [activeServerProvider.overrideWith((ref) => null)],
-      );
-      await container.read(activeServerProvider.future);
-      await seedDirect('device', title: 'On this device', updatedAt: 120);
-
-      check(markAllConversationsReadOffered(container)).isTrue();
-      await markAllConversationsRead(container);
-
-      check(await storedReadAt(directDb, 'device')).equals(120);
-    });
-  });
+  _markAllReadCases(
+    server: () => serverDb,
+    direct: () => directDb,
+    containerWith: containerWith,
+    seedServer: seedServer,
+    seedDirect: seedDirect,
+    listShows: listShows,
+  );
 
   group('archiveConversation', () {
     test('archiving an on-device chat clears the active selection, '
@@ -2182,7 +1983,40 @@ void main() {
       });
     });
 
-    test('an Open WebUI archive takes the chat off screen once the server '
+    test('an Open WebUI chat leaves the screen at once, and is queued for the '
+        'server', () async {
+      final api = _MutationApi();
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+      );
+      await seedServer('chat-s', title: 'Server');
+      await container.read(conversationsProvider.future);
+      final open = _conversation(
+        'chat-s',
+        title: 'Server',
+        storage: ChatStorageKind.openWebUi,
+        messages: [_message('m1', 'hello')],
+      );
+      container.read(activeConversationProvider.notifier).set(open);
+      container.read(chatMessagesProvider.notifier).setMessages(open.messages);
+      container.read(selectedFilterIdsProvider.notifier).set(['filter-a']);
+
+      await archiveConversation(container, _openWebUiScoped('chat-s'), true);
+
+      expect(container.read(activeConversationProvider), isNull);
+      expect(container.read(chatMessagesProvider), isEmpty);
+      expect(container.read(selectedFilterIdsProvider), isEmpty);
+      expect(listed(container).single.archived, isTrue);
+      expect((await serverDb.chatsDao.getChat('chat-s'))!.archived, isTrue);
+      expect(
+        (await serverDb.outboxDao.pendingChatEdits('chat-s')).archive,
+        isTrue,
+      );
+      expect(api.archiveCalls, isEmpty);
+    });
+
+    test('somebody else\'s chat is taken off screen once the server '
         'takes it, and refreshes', () async {
       final pulls = <String>[];
       final api = _MutationApi();
@@ -2193,7 +2027,7 @@ void main() {
       final ref = container;
 
       await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
+        await seedServer('chat-s', title: 'Server', owner: 'mara');
         await container.read(conversationsProvider.future);
         final active = _conversation(
           'chat-s',
@@ -2235,7 +2069,7 @@ void main() {
       });
     });
 
-    test('updates the drawer listing of the chat\'s folder, also when the '
+    test('is left out of its folder\'s listing at once, also when the '
         'pull after it fails', () async {
       final container = containerWith(
         pulls: <String>[],
@@ -2255,17 +2089,15 @@ void main() {
       addTearDown(foldersSubscription.close);
       await container.read(foldersProvider.future);
       await pumpEventQueue();
-      Future<bool> archivedThere() async =>
-          (await container.read(folder.future)).single.archived;
-      expect(await archivedThere(), isFalse);
+      expect(await container.read(folder.future), hasLength(1));
 
       await archiveConversation(container, _openWebUiScoped('chat-f'), true);
       await pumpEventQueue();
 
-      expect(await archivedThere(), isTrue);
+      expect(await container.read(folder.future), isEmpty);
     });
 
-    test('a failing Open WebUI archive restores the active chat and '
+    test('a failing archive of somebody else\'s chat restores the active chat and '
         'the previous filters', () async {
       final pulls = <String>[];
       final api = _MutationApi()..failure = Exception('archive failed');
@@ -2276,7 +2108,7 @@ void main() {
       final ref = container;
 
       await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
+        await seedServer('chat-s', title: 'Server', owner: 'mara');
         await container.read(conversationsProvider.future);
         final active = _conversation(
           'chat-s',
@@ -2332,7 +2164,7 @@ void main() {
       final ref = container;
 
       await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
+        await seedServer('chat-s', title: 'Server', owner: 'mara');
         await container.read(conversationsProvider.future);
         final shown = _conversation(
           'chat-s',
@@ -2379,7 +2211,7 @@ void main() {
       final ref = container;
 
       await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
+        await seedServer('chat-s', title: 'Server', owner: 'mara');
         await seedServer('chat-t', title: 'Other');
         await container.read(conversationsProvider.future);
         final archived = _conversation(
@@ -2429,7 +2261,7 @@ void main() {
       final ref = container;
 
       await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
+        await seedServer('chat-s', title: 'Server', owner: 'mara');
         await container.read(conversationsProvider.future);
         container
             .read(activeConversationProvider.notifier)

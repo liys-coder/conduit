@@ -48,8 +48,7 @@ use super::pace::Pace;
 use crate::copy_turn::CopyTurn;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{
-    AnswerGroup, ChatAction, ChatStore, CompareColumn, Role as MessageRole, RowItem, shows,
-    words_of,
+    AnswerGroup, ChatAction, ChatStore, CompareColumn, Role as MessageRole, RowItem, words_of,
 };
 use crate::stores::composer::ComposerStore;
 use crate::views::chat_pane::ChatPane;
@@ -140,6 +139,15 @@ impl RowSink {
                 let _ = q.update(cx, |q, cx| q.send_suggestion(text, window, cx));
             }
             Self::None => {}
+        }
+    }
+
+    /// Whether [`Self::send_alone`] sends now.
+    pub fn takes_words(&self, cx: &App) -> bool {
+        match self {
+            Self::Pane(p) => p.upgrade().is_some_and(|p| p.read(cx).takes_words(cx)),
+            Self::QuickAsk(q) => q.upgrade().is_some_and(|q| q.read(cx).takes_words(cx)),
+            Self::None => false,
         }
     }
 
@@ -360,6 +368,9 @@ pub fn whole_markdown(item: &RowItem) -> String {
         _ => answer_markdown(item),
     }
 }
+
+mod shown;
+use shown::{follow_ups_of, nothing_to_show, offers_follow_ups};
 
 /// Whether an answer's text is one text, which Edit can rewrite: no tool
 /// calls, code runs or other sections between its words, which the web app
@@ -1149,6 +1160,7 @@ impl AssistantRow {
             self.opening.clear();
             self.paces.clear();
         }
+        self.keep_released(&item, now);
         self.item = item;
         self.flags = flags;
         // An embed the answer no longer has (a new version, a replaced
@@ -1158,6 +1170,38 @@ impl AssistantRow {
         self.embeds.retain(|id, _| keep.contains(id));
         self.drawings.keep(&self.item, self.leaving.is_some());
         cx.notify();
+    }
+
+    /// `item` can cut the same words otherwise (one text where there were two around
+    /// a thought): as many of them as are out stay out, wherever they are now.
+    fn keep_released(&mut self, item: &RowItem, now: Instant) {
+        fn texts(item: &RowItem) -> impl Iterator<Item = &str> {
+            let texts = item
+                .blocks
+                .iter()
+                .filter(|b| b.kind == MessageBlockKind::Text);
+            texts.map(|b| b.markdown.as_deref().unwrap_or_default())
+        }
+        if self.paces.is_empty() || texts(&self.item).count() == texts(item).count() {
+            return;
+        }
+        // Each text is drawn anew: one that grew into another's place would be read
+        // off the main thread, and be short until then.
+        self.texts.clear();
+        let paces = std::mem::take(&mut self.paces);
+        let mut out: usize = (texts(&self.item).enumerate())
+            .map(|(n, md)| match paces.get(&n) {
+                Some(pace) => md.get(..pace.shown()).unwrap_or(md).chars().count(),
+                None => md.chars().count(),
+            })
+            .sum();
+        for (n, md) in texts(item).enumerate() {
+            let shown = md.char_indices().nth(out).map_or(md.len(), |(at, _)| at);
+            out -= md[..shown].chars().count();
+            if shown < md.len() || item.streaming {
+                self.paces.insert(n, Pace::shown_to(md, shown, now));
+            }
+        }
     }
 
     pub fn item(&self) -> &RowItem {
@@ -1284,22 +1328,24 @@ impl AssistantRow {
     /// The TextView state for `key`, made or updated with `markdown`.
     /// The view for rich content at `id` in the answer: kept while the
     /// row is, so an opened page stays open as the answer redraws.
-    pub(super) fn embed_view(
+    pub(in crate::views) fn embed_view(
         &mut self,
         id: &str,
         embed: &conduit_protocol::EmbedDto,
         tool: bool,
         cx: &mut Context<Self>,
     ) -> Entity<super::embed::EmbedView> {
-        if let Some(view) = self.embeds.get(id) {
+        if let Some(view) = self.embeds.get(id).cloned() {
             view.update(cx, |v, cx| v.set(embed, cx));
-            return view.clone();
+            self.lets_send(&view, cx);
+            return view;
         }
         let key = format!("{}-{id}", self.item.key);
         let store = self.host.store.clone();
         let embed = embed.clone();
         let view = cx.new(|cx| super::embed::EmbedView::new(key, embed, tool, store, cx));
         self.embeds.insert(id.to_string(), view.clone());
+        self.lets_send(&view, cx);
         view
     }
 
@@ -2056,7 +2102,7 @@ impl AssistantRow {
             && !stale
             && self.leaving.is_none()
             && item.columns.len() < 2
-            && !self.draws_anything(&item)
+            && nothing_to_show(&item.blocks, |n| self.paces.get(&n).map(|p| p.shown()))
         {
             body.push(answer_lines::waiting(&mk, &t, &l10n, window, cx));
         }
@@ -2065,23 +2111,13 @@ impl AssistantRow {
         // (150 ms). A row drawn with them already there shows them at once.
         // For a regenerate they fade where they stand (120 ms), keeping
         // their room until the new answer starts.
-        let offered = self
-            .flags
-            .can_follow_up
-            .then(|| {
-                item.blocks
-                    .iter()
-                    .find(|b| b.kind == MessageBlockKind::FollowUps)
-                    .and_then(|b| b.follow_ups.clone())
-            })
-            .flatten()
-            .filter(|f| !f.is_empty());
+        let offered = follow_ups_of(&item, &self.flags);
         // A just-finished answer's actions wait for its suggestions (briefly)
         // and for its text to be all out, and the two arrive together in one
         // 150 ms fade.
         let settled = motion::settled(self.finished, offered.is_some(), now)
             && (leaving || self.paces.is_empty());
-        let wanted = item.last_answer && !item.streaming && offered.is_some() && settled && !stale;
+        let wanted = offered.is_some() && offers_follow_ups(&item, settled && !stale);
         let actions_in = if leaving {
             0.
         } else {
@@ -2382,13 +2418,19 @@ impl AssistantRow {
             .map(|q| self.queued_banner(&key, &q, &t, cx));
         let ran_out =
             (item.question_ran_out && !stale).then(|| answer_lines::ran_out(&key, &t, &l10n));
-        let mut actions = if queued.is_some() { None } else { actions };
+        // Its buttons have their room while it is written: they come without moving it.
+        let written = item.last_answer && (item.streaming || item.turn_running);
+        let room = (written && !leaving && self.column_of.is_none() && waiting_slot.is_none())
+            .then(|| {
+                div()
+                    .mt(px(rhythm::ACTIONS_GAP - 10.))
+                    .h(px(rhythm::ACTIONS_HEIGHT))
+                    .into_any_element()
+            });
+        let actions = actions.map(IntoElement::into_any_element).or(room);
+        let mut actions = actions.filter(|_| queued.is_none());
         if let Some(layout) = compare_layout {
-            let in_column = if layout.0 {
-                None
-            } else {
-                actions.take().map(IntoElement::into_any_element)
-            };
+            let in_column = if layout.0 { None } else { actions.take() };
             let columns = self.columns(&item, layout, in_column, cx);
             body = vec![if dim < 1. {
                 div().opacity(dim).child(columns).into_any_element()
@@ -2595,23 +2637,6 @@ impl AssistantRow {
             )
             .child(div().flex().flex_wrap().gap(px(6.)).children(buttons))
             .into_any_element()
-    }
-
-    /// Whether `item`'s body draws anything this frame: a text counts once
-    /// words of it are released ([`super::pace::Pace`]).
-    fn draws_anything(&self, item: &RowItem) -> bool {
-        let mut ordinal = 0;
-        item.blocks.iter().any(|b| {
-            if b.kind != MessageBlockKind::Text {
-                return shows(b);
-            }
-            let n = ordinal;
-            ordinal += 1;
-            let md = b.markdown.as_deref().unwrap_or_default();
-            let shown = self.paces.get(&n).map_or(md.len(), |p| p.shown());
-            md.get(..shown.min(md.len()))
-                .is_some_and(|s| !s.trim().is_empty())
-        })
     }
 
     /// The regenerate's old answer as it was last shown: drawn with its own

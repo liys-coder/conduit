@@ -1,4 +1,6 @@
+import 'package:conduit/shared/utils/not_reached_message.dart';
 import 'package:conduit/shared/utils/server_said_text.dart';
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/services/server_said.dart';
 
 import 'dart:async';
@@ -90,6 +92,11 @@ NativeSheetDetailConfig buildWebhookListPage(
   return NativeSheetDetailConfig(
     id: webhookListPageId,
     title: l10n.notificationTargetsTitle,
+    announcement: data == null && !loading
+        ? l10n.notificationTargetsLoadFailed
+        : (data?.stale ?? false)
+        ? l10n.notificationTargetsStale
+        : null,
     sections: [
       NativeSheetSectionConfig(
         footer: l10n.notificationTargetsDescription,
@@ -163,6 +170,7 @@ NativeSheetDetailConfig buildWebhookPage(
     confirmActionId: row('save'),
     confirmActionLabel: l10n.save,
     discardPrompt: nativeDiscardPrompt(l10n),
+    announcement: notice?.text,
     sections: [
       if (notice != null)
         NativeSheetSectionConfig(
@@ -645,7 +653,13 @@ class WebhookSettingsPages extends SettingsPageModule {
         pageId,
         target,
         draft,
-        withServerSaid(l10n, fallback ?? l10n.errorMessage, serverSaid(error)),
+        error is RightsUnread
+            ? failedOrNotReached(l10n, error, fallback ?? l10n.errorMessage)
+            : withServerSaid(
+                l10n,
+                fallback ?? l10n.errorMessage,
+                serverSaid(error),
+              ),
       );
     }
     return false;

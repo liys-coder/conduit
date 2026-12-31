@@ -102,7 +102,12 @@ final class _Secrets extends InMemorySecureKeyValueStore {
 
 /// The errors that are logged.
 final class _Log implements LogSink {
+  static const _pullFailed = 'post-turn-pull-failed';
+
   final errors = <String>[];
+
+  /// Once the pull after an answer has failed.
+  final pullFailed = Completer<void>();
 
   @override
   bool get isVerbose => true;
@@ -115,7 +120,11 @@ final class _Log implements LogSink {
     Object? error,
     StackTrace? stackTrace,
   }) {
-    if (level == LogLevel.error) errors.add(message);
+    if (level != LogLevel.error) return;
+    errors.add(message);
+    if (message.contains(_pullFailed) && !pullFailed.isCompleted) {
+      pullFailed.complete();
+    }
   }
 }
 
@@ -989,9 +998,14 @@ void main() {
         final draft = await drafts.get(chat);
         check(draft.text).equals(all);
         check(draft.items).isNotNull().length.equals(2);
-        // It knows them now, and says what stays.
+        // The window has them now, and says what stays.
         await drafts.save(
-          const DraftSave(chatId: chatId, text: 'And the lid?', items: []),
+          DraftSave(
+            chatId: chatId,
+            text: 'And the lid?',
+            items: const [],
+            returned: draft.returned,
+          ),
         );
         final less = await drafts.get(chat);
         check(less.text).equals('And the lid?');
@@ -1113,11 +1127,13 @@ void main() {
           );
         }
         copy.complete();
+        // The read that was asked for can be another's, before the pull is out.
+        if (!leaves) await log.pullFailed.future;
         // Waits for what is still read.
         await turns.dispose();
         final failed = [
           for (final error in log.errors)
-            if (error.contains('post-turn-pull-failed')) error,
+            if (error.contains(_Log._pullFailed)) error,
         ];
         check(failed).length.equals(leaves ? 0 : 1);
       });

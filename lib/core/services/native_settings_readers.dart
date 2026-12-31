@@ -39,6 +39,8 @@ import 'package:conduit_core/features/workspace/providers/workspace_capabilities
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 
+import '../../features/hermes/widgets/hermes_connection_switcher.dart'
+    show hermesConnectionPressedProvider;
 import '../../features/push/widgets/push_target_actions.dart'
     show pushTargetNeedsAttention;
 
@@ -78,12 +80,23 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
   showScheduledTasks: read(scheduledTasksEntryVisibleProvider),
   showPersonalConnections: read(personalConnectionsEntryVisibleProvider),
   showChatDataControls: read(chatDataControlsEntryVisibleProvider),
-  showNotificationsWithoutAccount: read(notificationsWithoutAccountProvider),
+  showNotificationsWithoutAccount:
+      !demoIsOn(read) && read(notificationsWithoutAccountProvider),
   showLibreChatPersonalization:
+      !demoIsOn(read) &&
       read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat,
   // Asked of iOS as Settings opens; false until it has answered.
   showLabs: read(nativeScreensOfferedProvider).value ?? false,
+  inDemo: read(reviewerModeProvider),
 );
+
+/// The Hermes connection to show as in use: the one picked last until the switch to
+/// it has ended; null while Hermes is off.
+String? _hermesMarkedId(NativeSheetProviderReader read) =>
+    read(hermesConnectionPressedProvider) ??
+    (read(hermesEnabledProvider)
+        ? read(hermesActiveConnectionIdProvider)
+        : null);
 
 /// Whom the account card atop the native Settings root is for, and what it
 /// says, read now. An Open WebUI account's card opens its profile, with
@@ -99,9 +112,7 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
     signedInEmail: account?.email,
     accounts: read(openWebUiAccountsProvider).value ?? const [],
     hermesConnections: read(hermesConnectionsProvider),
-    hermesInUseId: read(hermesEnabledProvider)
-        ? read(hermesActiveConnectionIdProvider)
-        : null,
+    hermesInUseId: _hermesMarkedId(read),
     countsOthers: account == null,
     libreChatPrimary:
         read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
@@ -109,6 +120,7 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
         : null,
     libreChatAccounts:
         read(libreChatRegistryProvider).value?.accounts ?? const [],
+    demo: read(reviewerModeProvider),
   );
 }
 
@@ -196,9 +208,7 @@ NativeSheetDetailConfig readNativeAccountsDetail(
     libreChatInChargeSignedIn: libreChatSession is LibreChatSignedInState,
     accounts: read(openWebUiAccountsProvider).value,
     hermesConnections: read(hermesConnectionsProvider),
-    hermesInUseId: read(hermesEnabledProvider)
-        ? read(hermesActiveConnectionIdProvider)
-        : null,
+    hermesInUseId: _hermesMarkedId(read),
     directProfiles: read(directConnectionProfilesProvider).value,
     appleOnDevice: apple && read(appleOnDeviceEnabledProvider),
     applePcc: apple && read(applePccEnabledProvider),

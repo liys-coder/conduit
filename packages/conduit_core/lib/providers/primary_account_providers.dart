@@ -125,10 +125,14 @@ final primaryAccountProvider = Provider<PrimaryAccountRef>((ref) {
 /// and with another person in the same one ([activeAccountHolderProvider]). For
 /// what was typed or is shown for whoever was in charge.
 final personInChargeProvider = Provider<Object>(
-  (ref) => (
-    ref.watch(primaryAccountProvider),
-    ref.watch(activeAccountHolderProvider),
-  ),
+  (ref) {
+    ref.watch(activeAccountHolderProvider);
+    final account = ref.watch(primaryAccountProvider);
+    return (
+      account,
+      ref.read(activeAccountHolderProvider.notifier).of(account.id),
+    );
+  },
 );
 
 /// Where routing should take the primary account: signed in, signing in, or
@@ -310,3 +314,15 @@ final chatRefusalOwnerProvider = Provider<Object>(
     ref.watch(openWebUiAuthSessionEpochProvider),
   ),
 );
+
+/// Whom a new chat greets: whose the Chats tab is ([personInChargeProvider]), and who
+/// that is once it is known. The demo is nobody's.
+final greetedPersonProvider =
+    Provider<({Object? account, PrimaryUserSummary? user})>(
+      (ref) => ref.watch(reviewerModeProvider)
+          ? (account: null, user: null)
+          : (
+              account: ref.watch(personInChargeProvider),
+              user: ref.watch(primaryUserProvider),
+            ),
+    );

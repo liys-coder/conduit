@@ -897,6 +897,9 @@ impl SettingsView {
             {
                 profile.update(cx, |p, _| p.forget_security());
             }
+            if self.tab == Tab::Personalization {
+                self.stores.memories.update(cx, |m, _| m.left());
+            }
             // Recording belongs to the pane it started in, and so does
             // Preview Voice.
             self.settings.update(cx, |s, cx| s.stop_recording(cx));
@@ -2317,7 +2320,7 @@ impl SettingsView {
                     privacy::name(&c.name, cx),
                 )
                 .meta(hermes::connection_summary_shown(&c, &l10n, cx));
-                if c.active {
+                if self.stores.hermes_admin.read(cx).is_marked(&c.id) {
                     row = row.note(l10n.hermes_active_connection());
                 }
                 let stores = self.stores.clone();
@@ -3838,6 +3841,36 @@ mod language_tests {
         );
     }
 
+    /// What was refused is said until its page is left, and is there when the page is
+    /// opened after it.
+    #[gpui_kit::test]
+    fn a_refused_memory_change_is_said_until_the_page_is_left(cx: &mut TestAppContext) {
+        use crate::stores::memories::Refused;
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, s, Tab::Language, window, cx)
+        });
+        stores
+            .memories
+            .update(vcx, |m, _| m.failed = Some(Refused::Switch));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Personalization, cx));
+        assert_eq!(
+            stores.memories.read_with(vcx, |m, _| m.failed),
+            Some(Refused::Switch)
+        );
+        view.update(vcx, |v, cx| v.show_tab(Tab::Language, cx));
+        assert_eq!(stores.memories.read_with(vcx, |m, _| m.failed), None);
+    }
+
     #[gpui_kit::test]
     fn another_account_starts_the_account_panes_over(cx: &mut TestAppContext) {
         use crate::stores::accounts::tests::{account, list};
@@ -4383,7 +4416,10 @@ mod redesign_tests {
         let hermes: HermesConnections = serde_json::from_value(serde_json::json!({
             "enabled": true,
             "activeId": "h1",
-            "connections": [{"id": "h1", "name": "Harbour Hermes", "baseUrl": "https://hermes.example.test", "active": true}],
+            "connections": [
+                {"id": "h1", "name": "Harbour Hermes", "baseUrl": "https://hermes.example.test", "active": true},
+                {"id": "h2", "name": "Orchard Hermes", "baseUrl": "https://orchard.example.test"},
+            ],
         }))
         .expect("a synthetic list");
         daemon.returns::<methods::HermesConnectionsList>(hermes);
@@ -4404,8 +4440,9 @@ mod redesign_tests {
             .expect("a synthetic account"),
         ];
         stores.accounts.update(cx, |a, cx| a.adopt(accounts, cx));
+        let shown = stores.clone();
         let (view, vcx) = cx.add_window_view(move |window, cx| {
-            SettingsView::new(settings, stores, Tab::Desktop, window, cx)
+            SettingsView::new(settings, shown, Tab::Desktop, window, cx)
         });
         view.update(vcx, |v, cx| v.show_tab(Tab::Connections, cx));
         for _ in 0..3 {
@@ -4419,10 +4456,33 @@ mod redesign_tests {
             "connection-direct-d1",
             "connection-direct-d2",
             "connection-hermes-h1",
+            "connection-hermes-h2",
         ] {
             assert!(vcx.debug_bounds(row).is_some(), "{row} is not drawn");
         }
         assert!(vcx.debug_bounds("connection-direct-0").is_none());
+
+        // The Hermes connection in use says so, the one just picked at once.
+        let active = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|window, _| {
+                window.simulate_a11y_activation();
+                window.refresh();
+            });
+            vcx.run_until_parked();
+            let tree = vcx.update(|window, _| window.debug_a11y_tree_json());
+            let tree: serde_json::Value = serde_json::from_str(&tree.unwrap()).unwrap();
+            let note = vcx.update(|_, cx| cx.l10n().hermes_active_connection());
+            let nodes = tree["nodes"].as_object().unwrap().values();
+            let labels = nodes.filter_map(|n| n["aria"]["label"].as_str());
+            let marked = labels.filter(|l| l.ends_with(&format!(", {note}")));
+            marked
+                .map(|l| l.split(',').next().unwrap_or_default().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(active(vcx), ["Harbour Hermes"]);
+        let _switch = daemon.hold::<methods::HermesConnectionsActivate>();
+        vcx.update(|_, cx| crate::stores::hermes_admin::activate(&stores, "h2", cx));
+        assert_eq!(active(vcx), ["Orchard Hermes"]);
     }
 
     /// The account item opens the page of the account it shows: Profile

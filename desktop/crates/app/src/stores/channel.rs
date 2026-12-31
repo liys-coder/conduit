@@ -269,7 +269,6 @@ pub enum ChannelStoreEvent {
 /// What failed, for the words the pane uses.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
-    Send,
     Edit,
     Delete,
     React,
@@ -306,13 +305,22 @@ pub struct ChannelStore {
     pub thread: Option<Thread>,
     /// The message being edited in place.
     pub editing: Option<String>,
+    /// Edit was pressed on it in the open thread, not in the channel, which can
+    /// show it as well.
+    editing_in_thread: bool,
     /// The words of the edit as typed last, or as the daemon refused them, for
     /// its editor to open with again (not the message's saved text).
     pub edit_draft: Option<String>,
+    edits: edits::Edits,
     /// The message the next post answers (an inline reply).
     pub replying_to: Option<String>,
     /// How often another reply, or none, was chosen.
     pub reply_choices: u64,
+    /// Messages the server doesn't have, in the order written ([`sending`]).
+    sending: Vec<sending::Sending>,
+    sent_count: u64,
+    /// The pane is gone.
+    closed: bool,
     pace: TypingPace,
     /// Bumped by every fetch of the whole list: a slower, older answer is
     /// dropped.
@@ -331,6 +339,38 @@ pub struct ChannelStore {
 impl EventEmitter<ChannelStoreEvent> for ChannelStore {}
 
 impl ChannelStore {
+    /// The channel is called `named.0` and described as `named.1` now, for its pane where
+    /// the list has no row of it. Answers what it was called.
+    pub fn name(
+        &mut self,
+        named: (String, Option<String>),
+        cx: &mut Context<Self>,
+    ) -> Option<(String, Option<String>)> {
+        let channel = &mut self.details.as_mut()?.channel;
+        // A direct message is titled by the people in it.
+        if channel.title == channel.name {
+            channel.title = named.0.clone();
+        }
+        let before = std::mem::replace(&mut channel.name, named.0);
+        let described = std::mem::replace(&mut channel.description, named.1);
+        cx.notify();
+        Some((before, described))
+    }
+
+    /// The server refused `named`: it is called as `before`, unless it is called
+    /// something else by now.
+    pub fn unname(
+        &mut self,
+        named: &(String, Option<String>),
+        before: (String, Option<String>),
+        cx: &mut Context<Self>,
+    ) {
+        let now = self.details.as_ref().map(|d| &d.channel);
+        if now.is_some_and(|c| (&c.name, &c.description) == (&named.0, &named.1)) {
+            self.name(before, cx);
+        }
+    }
+
     pub fn new(rpc: Rpc, subscribe: Subscribe, channel_id: String, cx: &mut Context<Self>) -> Self {
         let mut store = Self {
             rpc,
@@ -348,9 +388,14 @@ impl ChannelStore {
             pending_actions: vec![],
             thread: None,
             editing: None,
+            editing_in_thread: false,
             edit_draft: None,
+            edits: Default::default(),
             replying_to: None,
             reply_choices: 0,
+            sending: vec![],
+            sent_count: 0,
+            closed: false,
             pace: TypingPace::default(),
             generation: 0,
             fetching: false,
@@ -378,16 +423,20 @@ impl ChannelStore {
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
+        self.open_waiting_edit();
         self.revision += 1;
         cx.notify();
     }
 
-    /// The pane is going away: the window stops listening.
-    pub fn close(&mut self, cx: &mut Context<Self>) {
+    /// The pane is going away: the window stops listening. Gives the messages
+    /// that weren't sent.
+    pub fn close(&mut self, cx: &mut Context<Self>) -> Vec<sending::Unsent> {
         if let Some(stop) = self.pace.sent() {
             self.say_typing(stop, cx);
         }
         (self.subscribe)(None, cx);
+        self.closed = true;
+        self.take_unsent()
     }
 
     /// `channels.open`: the channel's details, and it is read.
@@ -457,6 +506,7 @@ impl ChannelStore {
                     match result {
                         Ok(page) => {
                             s.list.replace(page.messages, page.has_older);
+                            s.place_unsent(None);
                             s.hear_again();
                             s.loaded = true;
                             s.older_failed = false;
@@ -567,6 +617,7 @@ impl ChannelStore {
     pub fn on_event(&mut self, event: &Event, cx: &mut Context<Self>) {
         match event {
             Event::ChannelsMessage(change) if change.channel_id == self.channel_id => {
+                self.found(change);
                 match &change.parent_id {
                     None => {
                         if self.fetching || self.loading_older {
@@ -629,76 +680,6 @@ impl ChannelStore {
 
     // ── Posting ─────────────────────────────────────────────────────────
 
-    /// `channels.post`: `text` (with its `mentions`) and `files`, in the
-    /// thread of `parent_id` when given, else as an answer to the message
-    /// being replied to, if any. The answer says whether it went (`false`
-    /// for a refused or never-sent message, whose composer takes it back).
-    pub fn post(
-        &mut self,
-        text: String,
-        mentions: Vec<ComposerMentionDto>,
-        files: Vec<conduit_protocol::ChannelFileDto>,
-        parent_id: Option<String>,
-        cx: &mut Context<Self>,
-    ) -> futures::channel::oneshot::Receiver<bool> {
-        let (sent, answer) = futures::channel::oneshot::channel();
-        if text.trim().is_empty() && files.is_empty() {
-            let _ = sent.send(true);
-            return answer;
-        }
-        if let Some(stop) = self.pace.sent() {
-            self.say_typing(stop, cx);
-        }
-        let reply_to_id = if parent_id.is_none() {
-            self.replying_to.take()
-        } else {
-            None
-        };
-        let reply_choices = self.reply_choices;
-        let call = self.rpc.call::<methods::ChannelsPost>(&ChannelPost {
-            channel_id: self.channel_id.clone(),
-            content: text,
-            parent_id: parent_id.clone(),
-            mentions,
-            files,
-            reply_to_id: reply_to_id.clone(),
-        });
-        let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| match result {
-                Ok(message) => {
-                    // The daemon's own change follows; showing the answer
-                    // now spares a frame without it.
-                    match &parent_id {
-                        None => s.list.upsert(message),
-                        Some(parent) => {
-                            if let Some(t) = s.thread.as_mut().filter(|t| &t.parent_id == parent) {
-                                t.list.upsert(message);
-                            }
-                        }
-                    }
-                    cx.emit(ChannelStoreEvent::Posted);
-                    s.changed(cx);
-                    let _ = sent.send(true);
-                }
-                Err(e) => {
-                    log::warn!("channels.post: {e}");
-                    // The words go back to the composer, so the reply they
-                    // were does too, unless another choice was made since.
-                    if s.reply_choices == reply_choices && reply_to_id.is_some() {
-                        s.replying_to = reply_to_id;
-                        s.changed(cx);
-                    }
-                    cx.emit(ChannelStoreEvent::Failed(Failure::Send));
-                    let _ = sent.send(false);
-                }
-            });
-        });
-        self.keep(task);
-        cx.notify();
-        answer
-    }
-
     /// The user typed (`has_text`: the field holds something).
     pub fn typed(&mut self, has_text: bool, cx: &mut Context<Self>) {
         if let Some(typing) = self.pace.changed(has_text, Instant::now()) {
@@ -730,10 +711,10 @@ impl ChannelStore {
 
     /// A message the timeline or the open thread holds.
     pub fn message(&self, id: &str) -> Option<&ChannelMessageDto> {
-        self.list.get(id).or_else(|| {
-            let thread = self.thread.as_ref()?;
-            thread.list.get(id).or_else(|| thread.parent.get(id))
-        })
+        let thread = self.thread.as_ref();
+        (self.list.get(id))
+            .or_else(|| thread.and_then(|t| t.list.get(id).or_else(|| t.parent.get(id))))
+            .or_else(|| self.sending(id).map(|s| &s.message))
     }
 
     /// The version of the open thread's first message.
@@ -744,37 +725,50 @@ impl ChannelStore {
         }
     }
 
-    /// The reply a refused post was goes back to the next one, unless another
-    /// choice was made after `choices`.
-    pub fn answer_again(&mut self, id: String, choices: u64, cx: &mut Context<Self>) {
-        if self.reply_choices == choices {
-            self.replying_to = Some(id);
-            self.changed(cx);
-        }
+    /// The message being edited in the open thread, or in the channel: it has one
+    /// editor, where Edit was pressed. Once that thread is closed, in the channel.
+    pub fn editing_in(&self, in_thread: bool) -> Option<&String> {
+        let id = self.editing.as_ref()?;
+        let there = self.editing_in_thread
+            && (self.thread.as_ref())
+                .is_some_and(|t| &t.parent_id == id || t.list.get(id).is_some());
+        (there == in_thread).then_some(id)
     }
 
-    /// Message `id` reads `text` in its editor now. It can have two, in the
-    /// channel and in its thread.
+    /// The message being edited, whether in the thread, and the words typed.
+    pub fn edit(&self) -> Option<(String, bool, Option<String>)> {
+        let id = self.editing.clone()?;
+        Some((id, self.editing_in_thread, self.edit_draft.clone()))
+    }
+
+    /// Message `id` reads `text` in its editor now.
     pub fn edits(&mut self, id: &str, text: String) {
         if self.editing.as_deref() == Some(id) {
             self.edit_draft = Some(text);
         }
     }
 
-    pub fn start_editing(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+    /// Edit on message `id` in the channel, or in the open thread. What was typed
+    /// into its editor at the other place goes along.
+    pub fn start_editing(&mut self, id: Option<String>, in_thread: bool, cx: &mut Context<Self>) {
         if self.editing != id {
+            self.set_edit_aside();
+            self.edit_draft = id.as_deref().and_then(|id| self.take_waiting(id));
             self.editing = id;
-            self.edit_draft = None;
-            self.changed(cx);
+        } else if self.editing_in_thread == in_thread {
+            return;
         }
+        self.editing_in_thread = in_thread;
+        self.changed(cx);
     }
 
     /// `channels.editMessage`, unless the text is empty or unchanged.
     pub fn save_edit(&mut self, id: &str, text: String, cx: &mut Context<Self>) {
+        let text = text.trim().to_string();
+        let save = self.saving_edit(id, text.clone());
         self.editing = None;
         self.edit_draft = None;
         self.changed(cx);
-        let text = text.trim().to_string();
         let unchanged = self.message(id).is_some_and(|m| m.content.trim() == text);
         if text.is_empty() || unchanged {
             return;
@@ -784,9 +778,8 @@ impl ChannelStore {
             .call::<methods::ChannelsEditMessage>(&ChannelMessageEdit {
                 channel_id: self.channel_id.clone(),
                 message_id: id.to_string(),
-                content: text.clone(),
+                content: text,
             });
-        let id = id.to_string();
         let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| match result {
@@ -797,13 +790,10 @@ impl ChannelStore {
                 Err(e) => {
                     log::warn!("channels.editMessage: {e}");
                     // The words typed stay: the editor opens on the message
-                    // again with them, unless another edit has begun.
-                    if s.editing.is_none() {
-                        s.editing = Some(id);
-                        s.edit_draft = Some(text);
-                        s.changed(cx);
+                    // again with them, once no other is open.
+                    if s.edit_refused(save, cx) {
+                        cx.emit(ChannelStoreEvent::Failed(Failure::Edit));
                     }
-                    cx.emit(ChannelStoreEvent::Failed(Failure::Edit));
                 }
             });
         });
@@ -1037,6 +1027,7 @@ impl ChannelStore {
                     t.loading = false;
                     t.loading_older = false;
                     let heard = std::mem::take(&mut t.heard);
+                    let first = result.is_ok() && !older;
                     match result {
                         Ok(page) if older => t.list.prepend_older(page.messages, page.has_older),
                         Ok(page) => {
@@ -1055,8 +1046,13 @@ impl ChannelStore {
                             }
                         }
                     }
+                    if first {
+                        s.place_unsent(Some(&parent));
+                    }
                     for change in &heard.changes {
-                        t.apply(change);
+                        if let Some(t) = &mut s.thread {
+                            t.apply(change);
+                        }
                     }
                     s.changed(cx);
                 });
@@ -1081,10 +1077,12 @@ pub fn focus(rpc: &Rpc, id: Option<String>, cx: &mut App) {
     .detach();
 }
 
+pub mod edits;
 #[cfg(test)]
 mod live_changes;
 #[cfg(test)]
 mod refused;
+pub mod sending;
 
 #[cfg(test)]
 pub mod tests {
@@ -1201,6 +1199,35 @@ pub mod tests {
         assert_eq!(pace.sent(), Some(false));
     }
 
+    /// A channel edited from its pane is called so at once. Refused, it is called as before,
+    /// unless the server has said something newer of it.
+    #[gpui_kit::test]
+    fn a_name_the_server_refuses_goes_back_unless_there_is_a_newer_one(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChannelsOpen>(details("c1"));
+        let (store, _) = open(&daemon, cx);
+        cx.run_until_parked();
+        let shown = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                let channel = &s.details.as_ref().unwrap().channel;
+                assert_eq!(channel.title, channel.name);
+                channel.name.clone()
+            })
+        };
+        for newer in [false, true] {
+            let named = ("allotments".to_string(), None);
+            let before = store
+                .update(cx, |s, cx| s.name(named.clone(), cx))
+                .expect("it is open");
+            assert_eq!(shown(cx), "allotments");
+            if newer {
+                store.update(cx, |s, cx| s.name(("orchard".into(), None), cx));
+            }
+            store.update(cx, |s, cx| s.unname(&named, before, cx));
+            assert_eq!(shown(cx), if newer { "orchard" } else { "garden-club" });
+        }
+    }
+
     #[gpui_kit::test]
     fn opening_reads_the_channel_and_its_newest_page(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -1272,7 +1299,7 @@ pub mod tests {
         store.update(cx, |s, cx| {
             s.typed(true, cx);
             s.reply_to(Some("m1".into()), cx);
-            drop(s.post("hello".into(), vec![], vec![], None, cx));
+            drop(s.post(sending::tests::written("hello", None), "Robin".into(), cx));
         });
         cx.run_until_parked();
         let post = daemon.calls::<methods::ChannelsPost>();
@@ -1307,28 +1334,6 @@ pub mod tests {
         assert_eq!(reacts[0]["add"], false);
         assert_eq!(reacts[1]["add"], true);
 
-        // A post the daemon refuses is still a reply, unless another choice
-        // was made since.
-        daemon.on::<methods::ChannelsPost>(|_| {
-            Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
-        });
-        for (since, then) in [
-            (&[][..], Some("m1")),
-            (&[Some("m2")][..], Some("m2")),
-            (&[Some("m2"), None][..], None),
-        ] {
-            store.update(cx, |s, cx| {
-                s.reply_to(Some("m1".into()), cx);
-                drop(s.post("hello".into(), vec![], vec![], None, cx));
-                for choice in since {
-                    s.reply_to(choice.map(Into::into), cx);
-                }
-            });
-            cx.run_until_parked();
-            store.read_with(cx, |s, _| {
-                assert_eq!(s.replying_to.as_deref(), then);
-            });
-        }
         events.borrow_mut().clear();
 
         // An edit the daemon refuses keeps its words: the editor opens on
@@ -1337,7 +1342,7 @@ pub mod tests {
             Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
         });
         store.update(cx, |s, cx| {
-            s.start_editing(Some("m1".into()), cx);
+            s.start_editing(Some("m1".into()), false, cx);
             s.save_edit("m1", "a, then the beans".into(), cx);
         });
         cx.run_until_parked();

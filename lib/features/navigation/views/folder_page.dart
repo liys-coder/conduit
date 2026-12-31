@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
 import 'package:conduit/shared/utils/chat_title_text.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -28,7 +29,6 @@ import '../../../core/services/haptic_service.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/services/native_sheet_hydration_service.dart';
 import '../../../shared/services/navigation_service.dart';
-import '../../../shared/services/user_friendly_error_handler.dart';
 
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit/features/workspace/widgets/resource_sharing_sheet.dart';
@@ -97,6 +97,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 import '../providers/conversation_selection_provider.dart';
 import '../utils/chat_list_back.dart';
+import '../utils/open_listed_chat.dart';
 import '../widgets/sidebar_page_leading_button.dart';
 import '../widgets/conversation_tile.dart';
 import '../widgets/folder_emoji_field.dart';
@@ -725,10 +726,12 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     final selection = container.read(conversationSelectionProvider).generation;
     chat.ChatSendPlaceholderHandle? pendingSend;
     void Function()? retireFiles;
-    // The message is in its chat, failed, and its files are in the tray still.
+    // The message is in its chat, failed: its files go out of the box with it,
+    // unless only the box can send it again.
     void leaveFiles() {
       final (id, retire) = (pendingSend?.userMessageId, retireFiles);
       if (id == null || retire == null) return;
+      if (!pendingSend!.backInBox) return retire();
       container.read(leftInBoxProvider).left(id, retire);
     }
 
@@ -934,6 +937,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
             error,
             models: ref.read(modelsProvider).asData?.value,
           ),
+          isError: true,
         );
       }
       return;
@@ -1306,7 +1310,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           return;
         }
         if (api == null) {
-          UiUtils.showMessage(context, l10n.unableToConnectServer);
+          UiUtils.showMessage(
+            context,
+            l10n.unableToConnectServer,
+            isError: true,
+          );
           return;
         }
         final trimmedName = (result?.values['folder-name'] as String? ?? '')
@@ -1343,6 +1351,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           UiUtils.showMessage(
             context,
             failedOrNotReached(l10n, error, l10n.errorMessage),
+            isError: true,
           );
         }
         return;
@@ -1412,7 +1421,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           return;
         }
         if (api == null) {
-          UiUtils.showMessage(context, l10n.unableToConnectServer);
+          UiUtils.showMessage(
+            context,
+            l10n.unableToConnectServer,
+            isError: true,
+          );
           return;
         }
         final nextData = Map<String, dynamic>.from(
@@ -1437,6 +1450,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           UiUtils.showMessage(
             context,
             failedOrNotReached(l10n, error, l10n.errorMessage),
+            isError: true,
           );
         }
         return;
@@ -1474,41 +1488,10 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     context.goNamed(RouteNames.folder, pathParameters: {'id': folderId});
   }
 
-  Future<void> _selectConversation(Conversation conversation) async {
-    final originRoute = NavigationService.currentRoute;
-    final originRouteRevision = NavigationService.currentRouteRevision;
-    final result = await ref
-        .read(conversationSelectionProvider.notifier)
-        .select(conversation);
-    switch (result.disposition) {
-      case ConversationSelectionDisposition.committed:
-        if (!mounted ||
-            (NavigationService.currentRoute != originRoute ||
-                NavigationService.currentRouteRevision !=
-                    originRouteRevision)) {
-          return;
-        }
-        NavigationService.router.go(Routes.chat);
-        return;
-      case ConversationSelectionDisposition.canceled:
-        return;
-      case ConversationSelectionDisposition.failed:
-        if (!mounted ||
-            result.error == null ||
-            (NavigationService.currentRoute != originRoute ||
-                NavigationService.currentRouteRevision !=
-                    originRouteRevision)) {
-          return;
-        }
-        UserFriendlyErrorHandler().showErrorSnackbar(
-          context,
-          result.error,
-          onRetry: () {
-            if (mounted) unawaited(_selectConversation(conversation));
-          },
-        );
-    }
-  }
+  final _sendFlight = ChatPageSendFlight();
+
+  Future<void> _selectConversation(Conversation conversation) =>
+      openSidebarConversation(context, ref, conversation);
 
   @override
   Widget build(BuildContext context) {
@@ -1536,7 +1519,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         backgroundColor: context.conduitTheme.surfaceBackground,
         extendBodyBehindAppBar: true,
         appBar: _buildAdaptiveAppBar(context, l10n, folder),
-        body: _buildBody(context, foldersAsync),
+        // The words sent from here stand until the chat opens.
+        body: _sendFlight.scope(context, _buildBody(context, foldersAsync)),
       ),
     );
   }
@@ -1632,7 +1616,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         .watch(conversationsProvider)
         .maybeWhen(
           data: (conversations) => conversations
-              .where((conversation) => conversation.folderId == folder.id)
+              .where(
+                (conversation) =>
+                    conversation.folderId == folder.id &&
+                    !conversation.archived,
+              )
               .toList(growable: false),
           orElse: () => const <Conversation>[],
         );
@@ -2109,7 +2097,10 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
 
     final trimmedName = _nameController.text.trim();
     if (trimmedName.isEmpty) {
-      _showSnackBar(l10n.validationMissingRequired);
+      _showSnackBar(
+        l10n.validationMissingRequired,
+        type: AdaptiveSnackBarType.info,
+      );
       return;
     }
 
@@ -2150,8 +2141,11 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
     }
   }
 
-  void _showSnackBar(String message) {
-    AdaptiveSnackBar.show(context, message: message);
+  void _showSnackBar(
+    String message, {
+    AdaptiveSnackBarType type = AdaptiveSnackBarType.error,
+  }) {
+    AdaptiveSnackBar.show(context, message: message, type: type);
   }
 
   void _selectIcon(String? alias) {
@@ -2361,6 +2355,7 @@ class _FolderSystemPromptSheetState
       AdaptiveSnackBar.show(
         context,
         message: AppLocalizations.of(context)!.unableToLoadFolder,
+        type: AdaptiveSnackBarType.error,
       );
     } finally {
       if (mounted) {
@@ -2377,7 +2372,11 @@ class _FolderSystemPromptSheetState
     final l10n = AppLocalizations.of(context)!;
     final api = ref.read(apiServiceProvider);
     if (api == null) {
-      AdaptiveSnackBar.show(context, message: l10n.unableToConnectServer);
+      AdaptiveSnackBar.show(
+        context,
+        message: l10n.unableToConnectServer,
+        type: AdaptiveSnackBarType.error,
+      );
       return;
     }
 
@@ -2412,6 +2411,7 @@ class _FolderSystemPromptSheetState
       AdaptiveSnackBar.show(
         context,
         message: failedOrNotReached(l10n, error, l10n.errorMessage),
+        type: AdaptiveSnackBarType.error,
       );
     }
   }

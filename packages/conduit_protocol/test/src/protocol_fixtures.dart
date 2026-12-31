@@ -278,7 +278,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       isActive: true,
       hasStoredSession: true,
     ),
-    user: AccountUser(name: 'Ada Lovelace', email: 'ada@example.com'),
+    user: AccountUser(
+      name: 'Ada Lovelace',
+      email: 'ada@example.com',
+      greetingName: 'Ada',
+    ),
     isActive: true,
     hasSession: true,
     lastUsedMs: 1758412800000,
@@ -1678,10 +1682,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     text: '@fern how many seed trays?',
     connection: 'run1:2',
   ),
-  'hermesRoomSendResult': const HermesRoomSendResult(sent: true),
-  'hermesRoomSendRefused': const HermesRoomSendResult(
-    refused: true,
-    detail: 'room is busy',
+  'hermesRoomUnsentRef': const HermesRoomUnsentRef(
+    roomId: 'room-1',
+    key: 'message:user:ab12',
+    connection: 'run1:2',
   ),
   'hermesRoomStopped': const HermesRoomStopped(stopped: 2),
   'hermesRoomContinue': const HermesRoomContinue(
@@ -1715,6 +1719,15 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     seq: 3,
     own: true,
     text: '@fern how many seed trays?',
+  ),
+  'hermesRoomItemUnsent': const HermesRoomItemDto(
+    kind: HermesRoomItemKind.message,
+    key: 'message:user:ab12',
+    seq: 3,
+    own: true,
+    text: '@fern how many seed trays?',
+    send: HermesRoomSendState.failed,
+    detail: 'room is busy',
   ),
   'hermesRoomItemNotice': const HermesRoomItemDto(
     kind: HermesRoomItemKind.notice,
@@ -1763,8 +1776,6 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     readFailed: true,
     running: true,
     working: true,
-    sending: true,
-    unsentText: 'Are the trays in?',
     routingModes: <HermesRoomRouting>[
       HermesRoomRouting.everyone,
       HermesRoomRouting.lead,
@@ -2837,6 +2848,14 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'keptDraftFile': const KeptDraftFile(name: '5b1c-tides.csv'),
   'draftUnstored': const Draft(stored: false),
+  'draftReturned': const Draft(
+    text: 'And the ebb?',
+    returned: ['5b1f0a52-7c1e-4f0e-9a53-0d2f6f0c9d11'],
+  ),
+  'draftSaveReturned': const DraftSave(
+    chatId: 'chat-7c1f0b2a',
+    returned: ['5b1f0a52-7c1e-4f0e-9a53-0d2f6f0c9d11'],
+  ),
   'draftModel': const Draft(
     text: 'Half a thought',
     model: DraftModelDto(

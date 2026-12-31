@@ -54,6 +54,8 @@ mod aside;
 mod compare_with;
 mod comparison;
 mod draft_words;
+mod folder_pair;
+mod kept_model;
 mod kind;
 mod lasting;
 mod left_behind;
@@ -67,12 +69,14 @@ mod pins;
 mod same_drafts;
 mod search;
 mod settings;
+mod whose;
 pub use aside::RequestTicket;
 pub use draft_words::DraftWords;
 pub use lasting::{Copies, NoCopy};
 pub use model_lines::{match_models, model_description, picker_row_line};
 pub use new_chat::Turn;
 pub use owed::WayHome;
+pub use whose::DraftsRead;
 pub(crate) mod tool_sign_in;
 
 use super::accounts::UploadAccounts;
@@ -416,8 +420,11 @@ pub struct OneShot {
     /// The message's `@`/`$` mentions, so its text comes back with them
     /// ([`OneShot::with_mentions`]).
     pub mentions: Vec<ComposerMentionDto>,
-    /// Compare Models' other models.
+    /// Compare Models' other models, but for a folder's own second
+    /// ([`folder_pair`]).
     pub compare_with: Vec<ModelSummary>,
+    /// The person changed the folder's comparison: it is not shown again.
+    folder_changed: bool,
     /// Kept if it is refused.
     pub along: Along,
     /// It came from outside ([`ComposerStore::from_outside`]).
@@ -544,6 +551,7 @@ impl OneShot {
             } else {
                 later.compare_with
             },
+            folder_changed: first.folder_changed || later.folder_changed,
             along: Along {
                 recordings: later.along.recordings.or(first.along.recordings),
                 draft: later.along.draft.or(first.along.draft),
@@ -951,6 +959,9 @@ pub enum ComposerEvent {
     ComparisonOff { answers: String },
     /// An MCP item's text was given up: the field holds too much for it.
     ContentTooLarge,
+    /// A folder saved models to compare that can't all be used: its new chat
+    /// starts with fewer of them.
+    FolderModelsLeftOut,
     /// The message may not be queued ([`ComposerStore::queueable`]) and stays
     /// in the box until the answer ends, or (`waits`) has been sent.
     KeptForAnswer { waits: bool },
@@ -976,6 +987,8 @@ pub enum ComposerEvent {
     ControlNotSaved(String),
     /// `models.select` was refused.
     ModelNotSelected(String),
+    /// `models.setPinned` was refused: the model is as it was.
+    PinNotSaved,
     /// Hermes didn't change its approval mode: the one it has, None when that
     /// can't be read either.
     ApprovalModeNotChanged { kept: Option<String> },
@@ -1192,6 +1205,13 @@ pub struct ComposerStore {
     /// How many compositions had settings of their own.
     new_chats: u64,
     new_chat_model: new_chat_model::NewChatModel,
+    /// The two models the folder compares in its new chats.
+    folder_pair: Option<folder_pair::FolderPair>,
+    /// As [`OneShot::folder_changed`], for the message in the box.
+    folder_changed: bool,
+    /// The new chats that wait with words and without their folder's second
+    /// model, which the person took away: a folder's own, or New Chat (none).
+    without_second: std::collections::HashSet<Option<String>>,
     /// The picker's extras for the selected model: reasoning effort (an
     /// Ollama model's thinking level) and Hermes' Fast tier.
     pub model_options: Option<conduit_protocol::ModelOptionsDto>,
@@ -1227,6 +1247,12 @@ pub struct ComposerStore {
     fresh_requests: u64,
     owed: owed::Owed,
     lasting: lasting::Lasting,
+    kept_models: kept_model::KeptModels,
+    /// Words are in the box, stored yet or not.
+    box_has_words: bool,
+    /// What was in the box is being sent, by the send of that number where the box has
+    /// a draft.
+    box_sent: Option<Option<u64>>,
     /// The user's own choice for the new chat shown, by its switch or the
     /// setting: temporary. None: a chat was opened, or nothing is shown yet.
     asked_temporary: Option<bool>,
@@ -1382,6 +1408,9 @@ impl ComposerStore {
             new_chat: new_chat::NewChatSettings::new(0),
             new_chats: 0,
             new_chat_model: Default::default(),
+            folder_pair: None,
+            folder_changed: false,
+            without_second: Default::default(),
             model_options: None,
             model_options_for: None,
             model_options_read: None,
@@ -1401,6 +1430,9 @@ impl ComposerStore {
             fresh_requests: 0,
             owed: owed::Owed::default(),
             lasting: Default::default(),
+            kept_models: Default::default(),
+            box_has_words: false,
+            box_sent: None,
             asked_temporary: None,
             temporary: true,
             aside: None,
@@ -1487,46 +1519,13 @@ impl ComposerStore {
         if let Some((model, _)) = self.new_chats_model() {
             return Some(model);
         }
+        if self.missing_model().is_some() {
+            return None;
+        }
         // The daemon's selection for this chat (its own pick, kept there).
         list.selected_id
             .as_deref()
             .and_then(|id| find_model(list, id))
-    }
-
-    /// Whether a turn may go without a model though the list names none: in an
-    /// open chat, and in a new one with a pick (its `revision`). Theirs may be
-    /// gone, and the daemon says so.
-    fn keeps_own_model(&self) -> bool {
-        self.chat_id().is_some() || self.models.as_ref().is_some_and(|l| l.revision > 0)
-    }
-
-    /// Whether a turn would name a model: the `@` one, or the model the
-    /// open chat's own list shows. Until that list answered (still out, or
-    /// failed) the composer does not send. A chat that keeps its own model
-    /// and shows none sends naming none: the daemon knows it, or says that it
-    /// is gone. A comparison needs a first model. A new chat waits for its
-    /// folder's.
-    /// A channel's message names no model.
-    pub fn can_name_model(&self) -> bool {
-        self.channel.is_some()
-            || (self.list_answered()
-                && (self.mention.is_some()
-                    || !self.folder_model_out()
-                        && (self.selected_model().is_some()
-                            || (self.keeps_own_model() && self.compare_with.is_empty()))))
-    }
-
-    /// Whether the list shown is the open chat's own, from this daemon
-    /// session: what every new turn waits for.
-    pub fn list_answered(&self) -> bool {
-        self.models_for.as_ref() == Some(&self.list_query())
-    }
-
-    /// Whether the options shown are the answer for the chat and model on
-    /// screen. Until they are (still out, or failed), what depends on them
-    /// is unknown.
-    pub fn options_answered(&self) -> bool {
-        self.options_for.as_ref() == Some(&self.options_key())
     }
 
     /// What the options answer for: the chat (none for a new one), the model
@@ -1792,6 +1791,7 @@ impl ComposerStore {
         self.refresh_models(cx);
         self.refresh_model_options(cx);
         self.refresh_model_controls(cx);
+        self.ask_kept_model(cx);
     }
 
     /// The open chat (None for a new chat): a reasoning pick
@@ -1815,6 +1815,7 @@ impl ComposerStore {
             // What was the new chat's went into it.
             self.filed_in = None;
             self.new_chat_model = Default::default();
+            self.end_page();
         }
         self.followed_chat = chat_id;
         if self.channel.is_none() {
@@ -2108,6 +2109,7 @@ impl ComposerStore {
         }
         self.lay_pins_over(&mut list);
         self.models = Some(list);
+        self.show_folder_pair();
         self.comparison_changed(cx);
         self.models_for = Some(query);
         self.keep_picker_list();
@@ -3159,6 +3161,7 @@ impl ComposerStore {
                 }
         };
         if !self.context.iter().any(same) {
+            self.box_fills();
             self.context.push(item);
         }
         self.say_context_left_out(cx);
@@ -3174,6 +3177,7 @@ impl ComposerStore {
 
     pub fn add_knowledge(&mut self, item: KnowledgeSummary, cx: &mut Context<Self>) {
         if !self.knowledge.iter().any(|k| k.id == item.id) {
+            self.box_fills();
             self.knowledge.push(item);
         }
         self.say_context_left_out(cx);
@@ -3787,6 +3791,7 @@ impl ComposerStore {
     fn push(&mut self, name: String, size: u64, content_type: Option<String>) -> u64 {
         let file = self.new_attachment(name, size, content_type);
         let id = file.local_id;
+        self.box_fills();
         self.attachments.push(file);
         id
     }
@@ -4715,7 +4720,8 @@ impl ComposerStore {
                 // included): never the account's selection of the moment,
                 // which another chat's pick can change before this chat's
                 // list catches up.
-                .or_else(|| self.selected_model().map(|m| m.id.clone())),
+                .or_else(|| self.selected_model().map(|m| m.id.clone()))
+                .or_else(|| self.waits_for_model().map(str::to_string)),
             folder_id: self.new_chats_folder(),
             picked: self.picked_here(),
             chat_params: self.new_chat_params(),
@@ -4739,7 +4745,8 @@ impl ComposerStore {
     /// the composer holds for its next message.
     pub fn words_alone(&self) -> TurnOptions {
         TurnOptions {
-            model: self.selected_model().map(|m| m.id.clone()),
+            model: (self.selected_model().map(|m| m.id.clone()))
+                .or_else(|| self.waits_for_model().map(str::to_string)),
             knowledge: vec![],
             context: vec![],
             file_ids: vec![],
@@ -4824,11 +4831,13 @@ impl ComposerStore {
         // temporary chat keeps no draft key to tell it by) saves nowhere.
         self.new_round();
         self.asked_temporary = None;
+        self.own_model_sent();
         self.outside_sent(cx);
         self.no_settings();
         self.new_chat_folder = None;
         self.filed_in = None;
         self.new_chat_model = Default::default();
+        self.drop_folder_pair();
         self.ask_mention_route(cx);
         cx.notify();
     }
@@ -4836,6 +4845,7 @@ impl ComposerStore {
     /// Clears what applies to one message: the `@` model, `#` context,
     /// attachments.
     pub fn clear_message(&mut self, cx: &mut Context<Self>) {
+        self.folder_pair_used();
         self.mention = None;
         self.compare_with.clear();
         self.knowledge.clear();
@@ -5080,11 +5090,14 @@ impl ComposerStore {
         if same {
             return;
         }
+        self.untold_pick_ends(text);
         let words = self.box_words(text);
         self.left_while_saved(&words);
+        self.leave_folder_pair(text);
         let outside = self.from_outside();
         self.leave_outside(text, cx);
         self.leave_message(cx);
+        self.leave_if_gone();
         // Left while its read is on its way: the stored draft stays as it was
         // (the field took no typing).
         if let Some(old) = self.draft.take()
@@ -5103,7 +5116,9 @@ impl ComposerStore {
         self.end_draft_read(cx);
         self.draft_saved = DraftWords::default();
         self.box_mentions.clear();
+        self.box_has_words = false;
         self.draft_unknown = false;
+        self.end_page();
         if let Some(key) = &key {
             self.owed.is_back(key);
         }
@@ -5120,9 +5135,11 @@ impl ComposerStore {
         // A folder's model belongs to its new chat alone; an opened chat
         // drops a new chat's settings (mobile drops its pending ones).
         self.new_chat_model = Default::default();
+        self.drop_folder_pair();
         // Another folder's new chat: settings saved on this one stay
         // behind (a temporary switch in the same folder keeps them).
         let opened = key.as_ref().is_some_and(|k| k.chat_id.is_some());
+        self.return_to_folder_pair();
         if opened || elsewhere {
             self.no_settings();
         }
@@ -5199,6 +5216,7 @@ impl ComposerStore {
         cx: &mut Context<Self>,
     ) {
         self.box_mentions = mentions;
+        self.box_says(text);
         if self.from_outside() {
             self.outside_changed(text, cx);
             return;
@@ -5254,6 +5272,7 @@ impl ComposerStore {
     /// stored once that is settled ([`Self::draft_settled`]). What it takes along.
     pub fn clear_draft(&mut self, cx: &mut Context<Self>) -> Along {
         self._draft = None;
+        self.box_goes_out();
         if !self.draft_unknown {
             self._draft_read = None;
         }
@@ -5263,9 +5282,11 @@ impl ComposerStore {
         let Some(key) = self.draft.clone().filter(|_| !self.draft_unknown) else {
             return Along::default();
         };
+        let sending = self.send_draft(&key, !stored.is_empty());
+        self.box_goes_out_as(sending.1);
         Along {
             recordings: None,
-            sending: vec![self.send_draft(&key, !stored.is_empty())],
+            sending: vec![sending],
             draft: (self.temporary && !stored.is_empty()).then_some((key, stored)),
         }
     }
@@ -5273,23 +5294,51 @@ impl ComposerStore {
     /// Takes attachments another window's composer hands over (Quick Ask's
     /// Open in Conduit), under this window's ids.
     pub fn adopt_attachments(&mut self, attachments: Vec<Attachment>, cx: &mut Context<Self>) {
-        for mut a in attachments {
-            self.next_id += 1;
-            a.local_id = self.next_id;
-            // Held under another composer's rounds: held again here (under
-            // the same hold key, so the daemon keeps one copy).
-            if a.to == Some(UploadTo::HermesGateway)
-                && a.bytes.is_some()
-                && matches!(a.state, UploadState::Done { .. })
-            {
-                a.attempt = 1;
-                a.state = UploadState::Reading;
-            }
+        for a in attachments {
+            let a = self.adopted(a);
             self.attachments.push(a);
         }
         // Where this window's next message goes decides them.
         self.release_held(cx);
         cx.notify();
+    }
+
+    /// `used`, for a box that has back whatever was sent from it: whichever
+    /// composition that was, it is of the one shown now.
+    pub fn for_this_box(&self, mut used: OneShot) -> OneShot {
+        if self.takes_back(&used) {
+            used.draft = self.draft_round;
+        }
+        used
+    }
+
+    /// `used` up in another window's composer, under this one's ids: that has let go
+    /// of it.
+    pub fn take_over(&mut self, used: OneShot) -> OneShot {
+        let files = used.attachments.into_iter().map(|a| self.adopted(a));
+        OneShot {
+            attachments: files.collect(),
+            scope: self.scope,
+            draft: 0,
+            along: Along::default(),
+            from_outside: false,
+            ..used
+        }
+    }
+
+    fn adopted(&mut self, mut a: Attachment) -> Attachment {
+        self.next_id += 1;
+        a.local_id = self.next_id;
+        // Held under another composer's rounds: held again here (under
+        // the same hold key, so the daemon keeps one copy).
+        if a.to == Some(UploadTo::HermesGateway)
+            && a.bytes.is_some()
+            && matches!(a.state, UploadState::Done { .. })
+        {
+            a.attempt = 1;
+            a.state = UploadState::Reading;
+        }
+        a
     }
 
     /// The uploaded attachments, taken out of this composer.
@@ -5320,7 +5369,8 @@ impl ComposerStore {
             context: self.context.clone(),
             mention: self.mention.clone(),
             mentions: vec![],
-            compare_with: self.compare_with.clone(),
+            compare_with: self.chosen_beside(),
+            folder_changed: self.folder_changed(),
             along: Along::default(),
             from_outside: self.from_outside(),
         }
@@ -5374,9 +5424,11 @@ impl ComposerStore {
             // Its answer may have gone with another `@` chosen meanwhile.
             self.ask_mention_route(cx);
         }
+        self.yield_folder_pair(!used.compare_with.is_empty() || used.folder_changed);
         if self.compare_with.is_empty() {
             self.compare_with = used.compare_with;
         }
+        self.keep_folder_choice(used.folder_changed);
         self.release_held(cx);
         cx.notify();
         true
@@ -5451,6 +5503,7 @@ impl ComposerStore {
         self.no_settings();
         self.filed_in = None;
         self.new_chat_model = Default::default();
+        self.end_page();
         self.follow_chat(None, cx);
         self.follow_model_options(cx);
     }
@@ -5551,20 +5604,25 @@ impl ComposerStore {
         self.web_search = false;
         self.image_generation = false;
         self.code_interpreter = false;
-        self.draft = None;
-        (self.asked_temporary, self.temporary) = (None, true);
+        // What is left behind goes by the chat it was written in.
         self.drop_owed(cx);
         self.drop_aside(cx);
+        self.draft = None;
+        (self.asked_temporary, self.temporary) = (None, true);
         self.new_chat_folder = None;
         self.filed_in = None;
         self.draft_saved = DraftWords::default();
         self.box_mentions.clear();
+        self.box_has_words = false;
+        self.end_page();
         self.draft_unknown = false;
         self._draft = None;
         self._draft_read = None;
         self.end_draft_read(cx);
         self.no_settings();
         self.new_chat_model = Default::default();
+        self.without_second.clear();
+        self.drop_folder_pair();
         self.refresh_models(cx);
         // The last account's text, panel and prompt leave the field.
         cx.emit(ComposerEvent::DraftSwitched);
@@ -8522,16 +8580,20 @@ mod tests {
             // The model shown, never the folder's, which came back later.
             assert_eq!(s.turn_options(vec![]).model.as_deref(), Some("a"));
         });
-        // A model this account is not offered is not sent either.
+        // A model this account is not offered is not sent either: it gives way to the
+        // folder's, which the first words are for.
         store.update(cx, |s, _| {
-            s.new_chat_model.own = Some(new_chat_model::OwnModel {
-                id: "gone".into(),
-                from: new_chat_model::ModelFrom::Handoff,
-            })
+            s.choose_own(super::kept_model::WordsFor::Model(
+                new_chat_model::OwnModel {
+                    id: "gone".into(),
+                    from: new_chat_model::ModelFrom::Handoff,
+                    said: new_chat_model::Said::Chosen,
+                },
+            ));
         });
         store.read_with(cx, |s, _| {
-            assert_eq!(s.selected_model().map(|m| m.id.as_str()), Some("a"));
-            assert_eq!(s.turn_options(vec![]).model.as_deref(), Some("a"));
+            assert_eq!(s.selected_model().map(|m| m.id.as_str()), Some("b"));
+            assert_eq!(s.turn_options(vec![]).model.as_deref(), Some("b"));
         });
         // A reasoning pick answered after another chat opened.
         daemon.returns::<methods::ModelsSetReasoningEffort>(conduit_protocol::ModelOptionsDto {
@@ -9260,12 +9322,10 @@ mod tests {
     fn a_draft_is_read_for_its_chat_and_kept_when_typing_stops(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::DraftsGet>(Draft {
-            kept_in: None,
             text: "kept".into(),
             stored: true,
-            mentions: None,
             items: None,
-            model: None,
+            ..Default::default()
         });
         daemon.returns::<methods::DraftsSave>(Draft::default());
         let store = store(&daemon, Arc::default(), cx);
@@ -11084,6 +11144,7 @@ mod tests {
     }
 
     mod approval;
+    mod kept_model;
     mod lasting;
     mod left;
     mod routing;

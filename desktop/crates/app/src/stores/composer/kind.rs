@@ -50,11 +50,11 @@ impl ComposerStore {
         self._draft_read = None;
         self.draft_unknown = false;
         // One never seen is not in the box: it stays.
-        if let Some(key) = self.draft.take()
-            && read
-            && !stored.is_empty()
-        {
-            self.save_now(&key, "", cx);
+        if let Some(key) = self.draft.take() {
+            self.own_model_leaves(&key);
+            if read && !stored.is_empty() {
+                self.save_now(&key, "", cx);
+            }
         }
         self.end_draft_read(cx);
     }
@@ -86,6 +86,7 @@ impl ComposerStore {
         if by_hand && self.from_outside() {
             self.take_outside_along(cx);
         }
+        self.show_folder_pair();
         self.refresh_models(cx);
         // One opened as temporary has the stored draft from now on: at once, or
         // when what came from outside is gone.
@@ -96,8 +97,10 @@ impl ComposerStore {
             };
             self.draft = Some(key.clone());
             if !self.from_outside() {
-                self.read_draft(key, cx);
+                self.read_draft(key.clone(), cx);
             }
+            // After the read is asked for: what is stored doesn't have it yet.
+            self.own_model_comes(&key);
         }
         cx.notify();
     }

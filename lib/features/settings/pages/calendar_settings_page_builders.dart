@@ -335,6 +335,7 @@ buildCalendarEventPage(
   final page = NativeSheetDetailConfig(
     id: pageId,
     title: l10n.calendarEventDetailTitle,
+    announcement: error,
     sections: [
       if (error != null)
         NativeSheetSectionConfig(items: [_warning('$pageId-error', error)]),
@@ -425,8 +426,7 @@ buildCalendarEventPage(
               sfSymbol: 'envelope.open',
               kind: NativeSheetItemKind.segment,
               value: answered ? answer.name : '',
-              pending: state.responding ? true : null,
-              disabled: busy,
+              disabled: !state.canReply,
               options: [
                 for (final status in calendarRsvpChoices)
                   NativeSheetOptionConfig(
@@ -461,7 +461,6 @@ buildCalendarEventPage(
               sfSymbol: 'trash',
               destructive: true,
               showsDisclosure: false,
-              pending: state.deleting ? true : null,
               disabled: busy,
               confirmMessage: shown.isRecurring
                   ? l10n.calendarEventDeleteSeriesConfirm(title)
@@ -622,6 +621,7 @@ buildCalendarEditorPage(AppLocalizations l10n, CalendarEditorState state) {
     discardPrompt: nativeDiscardPrompt(l10n),
     busy: state.saving,
     edited: state.dirty,
+    announcement: state.error,
     sections: [
       if (state.error != null || shownIssues.isNotEmpty)
         NativeSheetSectionConfig(
@@ -946,6 +946,7 @@ buildCalendarCalendarsPage(
     page: NativeSheetDetailConfig(
       id: pageId,
       title: l10n.calendarCalendarsTitle,
+      announcement: state.error,
       sections: [
         if (state.error case final error?)
           NativeSheetSectionConfig(items: [_warning('$pageId-error', error)]),
@@ -1062,6 +1063,7 @@ NativeSheetDetailConfig buildCalendarNewPage(
     discardPrompt: nativeDiscardPrompt(l10n),
     busy: state.creating,
     edited: state.dirty,
+    announcement: state.error,
     items: [
       if (state.error case final error?) _warning('$pageId-error', error),
       if (state.nameMissing && state.name.trim().isEmpty)

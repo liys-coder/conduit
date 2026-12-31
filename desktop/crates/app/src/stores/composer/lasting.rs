@@ -286,7 +286,11 @@ impl ComposerStore {
     /// it back after a restart.
     pub fn keep_items(&mut self, copies: Copies, cx: &mut Context<Self>) {
         self.lasting.copies = Some(copies);
-        cx.observe_self(Self::store_items).detach();
+        cx.observe_self(|s, cx| {
+            s.keep_new_chats_model(cx);
+            s.store_items(cx);
+        })
+        .detach();
     }
 
     /// Every message that is not sent, with the draft it is stored in, those
@@ -340,7 +344,7 @@ impl ComposerStore {
 
     /// Whether what is stored of `key` can't be told or isn't known now.
     fn leaves_stored(&self, key: &DraftKey) -> bool {
-        if self.owed.sending.contains_key(key) {
+        if self.owed.sending.contains_key(key) || self.owed.is_gone(key) {
             return true;
         }
         let new_chat = key.chat_id.is_none() && key.folder_id.is_none();
@@ -513,14 +517,18 @@ impl ComposerStore {
             return;
         };
         self.lasting.saving = true;
+        // Taken out of these, what came back would be there again.
+        let returned = self.owed.came_back_into(&key);
+        let model = self.draft_model(&key, !items.is_empty());
         let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
             text: None,
             mentions: None,
             items: Some(items.clone()),
-            model: None,
+            model,
             account: self.accounts.in_charge.clone(),
+            returned: returned.clone(),
         });
         let scope = self.scope;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -543,6 +551,9 @@ impl ComposerStore {
                 } else {
                     // Refused once, a list can be stored later all the same.
                     s.lasting.refused.remove(&key);
+                    if let Some(returned) = returned {
+                        s.owed.knows_what_came_back(&key, &returned);
+                    }
                     if let Some(stored) = s.lasting.stored.get_mut(&key) {
                         *stored = items;
                     }
@@ -615,7 +626,8 @@ impl ComposerStore {
             let now: Vec<_> = items.iter().map(|(item, _)| item.clone()).collect();
             if now != *stored || items.iter().any(|(_, coming)| !coming.is_empty()) {
                 let names_more = !copies_of(&now).is_subset(&copies_of(stored));
-                drafts.push((key.clone(), names_more, now, items));
+                let returned = self.owed.came_back_into(key);
+                drafts.push(((key.clone(), returned), names_more, now, items));
             }
         }
         if drafts.is_empty() {
@@ -625,7 +637,8 @@ impl ComposerStore {
         // others stay as they are stored.
         drafts.sort_by_key(|(_, names_more, ..)| !names_more);
         let (rpc, account) = (self.rpc.clone(), self.accounts.in_charge.clone());
-        let save = move |key: &DraftKey, items: Vec<DraftItemDto>| {
+        type Of = (DraftKey, Option<Vec<String>>);
+        let save = move |(key, returned): &Of, items: Vec<DraftItemDto>| {
             let saved = rpc.call::<methods::DraftsSave>(&DraftSave {
                 chat_id: key.chat_id.clone(),
                 folder_id: key.folder_id.clone(),
@@ -634,6 +647,7 @@ impl ComposerStore {
                 items: Some(items),
                 model: None,
                 account: account.clone(),
+                returned: returned.clone(),
             });
             async move {
                 match saved.await?.stored {
@@ -643,10 +657,10 @@ impl ComposerStore {
             }
         };
         let work = async move {
-            for (key, _, now, _) in &drafts {
-                save(key, now.clone()).await?;
+            for (of, _, now, _) in &drafts {
+                save(of, now.clone()).await?;
             }
-            for (key, _, _, items) in drafts {
+            for (of, _, _, items) in drafts {
                 if items.iter().all(|(_, coming)| coming.is_empty()) {
                     continue;
                 }
@@ -659,7 +673,7 @@ impl ComposerStore {
                     }
                     item
                 });
-                save(&key, futures::future::join_all(made).await).await?;
+                save(&of, futures::future::join_all(made).await).await?;
             }
             Ok(())
         };

@@ -63,6 +63,14 @@ final class FakeOwuiChats {
   /// The share ids read, in order.
   final List<String> shareReads = <String>[];
 
+  /// What a filter leaves of an answer that a client asks it for, as before 0.9.
+  String? filterLeaves;
+
+  /// While set, the filter takes until it completes; [filterAsked] completes as it
+  /// begins.
+  Completer<void>? holdFilter;
+  final Completer<void> filterAsked = Completer<void>();
+
   Completer<void>? holdAdmission;
   Completer<void> admissionAsked = Completer<void>();
 
@@ -123,6 +131,9 @@ final class FakeOwuiChats {
   /// it, once [chatReadsToPass] more reads have gone through; [chatReadAsked]
   /// completes as one reaches it.
   Completer<void>? holdChatReads;
+
+  /// How often each chat it keeps was read.
+  final Map<String, int> chatReads = <String, int>{};
   int chatReadsToPass = 0;
   Completer<void> chatReadAsked = Completer<void>();
 
@@ -136,6 +147,22 @@ final class FakeOwuiChats {
   Completer<void>? holdChatSaves;
   Completer<void> chatSaveAsked = Completer<void>();
 
+  final _storedAs = <(bool Function(), Completer<void>)>[];
+
+  /// Completes once [ready], asked now and after each answered request.
+  Future<void> storedAs(bool Function() ready) {
+    if (ready()) return Future.value();
+    final told = Completer<void>();
+    _storedAs.add((ready, told));
+    return told.future;
+  }
+
+  void _tellStored() => _storedAs.removeWhere((waits) {
+    if (!waits.$1()) return false;
+    waits.$2.complete();
+    return true;
+  });
+
   /// Completed with the chat's id, and cleared, once a save of a chat it
   /// keeps is applied.
   Completer<String>? chatSaved;
@@ -145,6 +172,10 @@ final class FakeOwuiChats {
   /// [chatDeleteAsked] completes as one reaches it.
   Completer<void>? holdChatDeletes;
   Completer<void> chatDeleteAsked = Completer<void>();
+
+  /// Chats whose delete is refused, as Open WebUI refuses it to an account that
+  /// has no right to delete chats.
+  final refusedChatDeletes = <String>{};
 
   /// While set, a message delete (`DELETE /api/v1/chats/{id}/messages/{id}`)
   /// is done, and its answer waits for it. [messageDeleteAsked] completes as
@@ -173,6 +204,9 @@ final class FakeOwuiChats {
   final Map<String, String> _running = <String, String>{};
   /// Whether the list of a chat's tasks can't be read.
   bool taskListsFail = false;
+
+  /// While set, the list of a chat's tasks is answered once it completes.
+  Completer<void>? holdTaskLists;
 
   /// Their answers, which a stop finishes with the words written by then, as
   /// Open WebUI saves a cancelled one before it answers the stop. It says
@@ -945,7 +979,7 @@ final class FakeOwuiChats {
       stored[id] = copy;
       return json(copy);
     }
-    if (post || request.method == 'DELETE') {
+    if (post || request.method == 'DELETE' || path.endsWith('/pinned')) {
       final row = await fakeOwuiEnvelopeRoute(request, path, stored);
       if (row != null) return json(row);
     }
@@ -957,6 +991,13 @@ final class FakeOwuiChats {
       await request.drain<void>();
       if (!chatDeleteAsked.isCompleted) chatDeleteAsked.complete();
       await holdChatDeletes?.future;
+      if (refusedChatDeletes.contains(chatDeleted[1])) {
+        return json(<String, dynamic>{
+          'detail':
+              'You do not have permission to access this resource. Please '
+              'contact your administrator for assistance.',
+        }, 401);
+      }
       stored.remove(chatDeleted[1]);
       return json(true);
     }
@@ -1018,6 +1059,7 @@ final class FakeOwuiChats {
     }
     if (chatId != null && stored.containsKey(chatId)) {
       final row = stored[chatId]!;
+      if (!post) chatReads.update(chatId, (n) => n + 1, ifAbsent: () => 1);
       var held = post ? holdChatSaves : holdChatReads;
       if (held != null && !post && chatReadsToPass > 0) {
         chatReadsToPass--;
@@ -1229,6 +1271,7 @@ final class FakeOwuiChats {
     if (path.startsWith('/api/tasks/chat/')) {
       await request.drain<void>();
       if (taskListsFail) return json(<String, dynamic>{}, 502);
+      await holdTaskLists?.future;
       final chat = path.substring('/api/tasks/chat/'.length);
       return json(<String, dynamic>{
         'task_ids': <String>[
@@ -1238,7 +1281,12 @@ final class FakeOwuiChats {
       });
     }
     if (post && path == '/api/chat/completed') {
-      return json(await body());
+      final asked = await body();
+      final last = (asked['messages'] as List?)?.lastOrNull as Map?;
+      if (filterLeaves case final left?) last?['content'] = left;
+      if (!filterAsked.isCompleted) filterAsked.complete();
+      await holdFilter?.future;
+      return json(asked);
     }
     return false;
   }

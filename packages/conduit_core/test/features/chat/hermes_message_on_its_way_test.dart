@@ -3,15 +3,19 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/sent_words.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
+    show answerGoesAgain;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/left_in_box.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
@@ -54,9 +58,12 @@ const _connections = [
   ),
 ];
 
+/// What the connection says it is.
+var _mode = HermesBackendMode.responsesApi;
+
 final class _Config extends HermesConfigController {
   @override
-  HermesConfig build() => _harbour;
+  HermesConfig build() => _harbour.copyWith(mode: _mode);
 
   @override
   List<HermesConnectionProfile> get connections => _connections;
@@ -105,7 +112,10 @@ abstract base class _Hermes extends HermesApiService {
   final stored = <String, List<Map<String, dynamic>>>{};
   var _sessions = 0;
 
+  bool refusesSessions = false;
+
   String newSession() {
+    if (refusesSessions) throw StateError('No session.');
     final id = 'session-${++_sessions}';
     stored[id] = [];
     return id;
@@ -290,6 +300,66 @@ void main() {
         check(hermes.said).length.equals(1);
       });
 
+      test('so are those of a message whose send had not begun', () async {
+        pressMessage(app, 'When is the tide low?');
+        await box().store!.save(box().scope, box().chatId, '');
+        app.dispose();
+        start();
+        check(await draft()).contains('When is the tide low?');
+      });
+
+      for (final whole in [true, false]) {
+        test('a message that failed before its run '
+            '${whole ? 'stands in its chat alone' : 'is the message box\'s again '
+                      'where only that has its file'}', () async {
+          final folder = await Directory.systemTemp.createTemp('tides');
+          addTearDown(() => folder.delete(recursive: true));
+          final file = await File('${folder.path}/tides.txt').writeAsString('Low.');
+          final state = FileUploadState(
+            file: file,
+            fileName: 'tides.txt',
+            fileSize: 4,
+            progress: 1,
+            status: FileUploadStatus.completed,
+            fileId: '${kHermesLocalDocumentIdPrefix}tides',
+          );
+          if (hermes is _Gateway) {
+            app.dispose();
+            _mode = HermesBackendMode.desktopGateway;
+            addTearDown(() => _mode = HermesBackendMode.responsesApi);
+            start();
+          }
+          hermes
+            ..refusesSessions = true
+            ..answer.future.ignore()
+            ..answer.completeError(StateError('Signed out.'));
+          ChatSendPlaceholderHandle? handle;
+          await pressMessage(app, 'What does it say?')
+              .during(
+                () => durableSend(
+                  app,
+                  'What does it say?',
+                  whole ? null : [state.fileId!],
+                  attachmentStates: [if (!whole) state],
+                  onAssistantPlaceholderCreated: (placed) => handle = placed,
+                ),
+              )
+              .then((_) {}, onError: (Object _) {});
+          check(app.read(chatMessagesProvider).last.error).isNotNull();
+
+          // Over the API server a text goes along with its message.
+          final back = !whole && hermes is _Gateway;
+          check(handle!.backInBox).equals(back);
+          check(handle!.isInChat).equals(!back);
+          check(answerGoesAgain(app.read(chatMessagesProvider), 1)).equals(!back);
+          await box().store!.flush();
+          app.dispose();
+          start();
+          // Nothing had stored it in its box again when the app ended.
+          check('What does it say?'.allMatches(await draft())).length.equals(1);
+        });
+      }
+
       test('but not once Hermes had them', () async {
         final from = box();
         final send = durableSend(app, 'When is the tide low?', null);
@@ -386,7 +456,11 @@ void main() {
         return box();
       }
 
-      Future<void> edit(String text, {bool Function()? isCancelled}) {
+      Future<void> edit(
+        String text, {
+        bool Function()? isCancelled,
+        void Function(String question, String answer)? onShown,
+      }) {
         hermes
           ..asked = Completer<void>()
           ..answer = Completer<void>();
@@ -395,8 +469,24 @@ void main() {
           messageId: app.read(chatMessagesProvider).first.id,
           newText: text,
           isCancelled: isCancelled,
+          onShown: onShown,
         ).then<void>((_) {}, onError: (Object _) {});
       }
+
+      test('an edit says so once it and its answer are shown', () async {
+        await asked();
+        final shown = <String>[];
+        edit(
+          'And when is it high?',
+          onShown: (question, answer) {
+            shown.addAll([question, answer]);
+            check([for (final it in app.read(chatMessagesProvider)) it.id])
+                .deepEquals(shown);
+          },
+        ).ignore();
+        await hermes.asked.future;
+        check(shown).length.equals(2);
+      });
 
       test('an edit that Hermes has not got is behind what is in the message box',
           () async {
@@ -511,8 +601,15 @@ void main() {
         });
       }
 
-      // Refused, it stands in its chat as failed, and has a Retry there.
-      for (final how in ['taken', 'refused', 'sent again', 'cancelled']) {
+      // Refused, its editor has the words, but only until the app ends. The API
+      // server may have it all the same: it stands in its chat then, with a Retry.
+      for (final how in [
+        'taken',
+        'refused',
+        'refused and given up',
+        'sent again',
+        'cancelled',
+      ]) {
         test('an edit that was $how is ${how == 'refused' ? 'there again' : 'not '
                       'there'}', () async {
           final from = await asked();
@@ -524,17 +621,29 @@ void main() {
           );
           if (how != 'cancelled') await hermes.asked.future;
           if (how == 'taken') hermes.answer.complete();
-          if (how == 'refused' || how == 'sent again') {
+          if (how.startsWith('refused') || how == 'sent again') {
             hermes.answer.completeError(StateError('Signed out.'));
           }
           await editing;
-          if (how == 'sent again') {
+          final last = app.read(chatMessagesProvider).last;
+          if (how == 'sent again' && last.error != null) {
             hermes
               ..asked = Completer<void>()
               ..answer = (Completer<void>()..complete());
-            await regenerateHistoricalMessageById(
+            await regenerateHistoricalMessageById(app, last.id);
+          } else if (how == 'sent again') {
+            final again = edit('And when is it high?');
+            await hermes.asked.future;
+            hermes.answer.complete();
+            await again;
+          }
+          if (how == 'refused and given up') {
+            giveUpRefusedEdit(
               app,
-              app.read(chatMessagesProvider).last.id,
+              app
+                  .read(chatMessagesProvider)
+                  .lastWhere((message) => message.role == 'user')
+                  .id,
             );
           }
           await from.store!.flush();

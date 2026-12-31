@@ -142,11 +142,19 @@ void main() {
     });
   }
 
-  /// A drain asked for now, which waits at the outbox gate ahead of any the
+  /// A drain asked for now, once it waits at the outbox gate, ahead of any the
   /// test makes next: the one that stores a chat made here once the gate
-  /// opens, while one asked for meanwhile, the turn's own, returns at once.
-  Future<void> drainAlreadyWaiting() =>
-      runtime.container.read(syncEngineProvider.notifier).drainNow();
+  /// opens, while one asked for meanwhile, the turn's own, returns at once. It
+  /// writes to the outbox before it comes to the gate.
+  Future<({Future<void> over})> drainAlreadyWaiting() async {
+    final waits = Completer<void>();
+    final over = runZoned(
+      runtime.container.read(syncEngineProvider.notifier).drainNow,
+      zoneValues: {_DrainGate.waits: waits},
+    );
+    await waits.future;
+    return (over: over);
+  }
 
   /// A window's connection to this daemon's chats and turns, as the Mac's
   /// is: requests go through the protocol's handlers.
@@ -588,7 +596,7 @@ void main() {
   step('a branch chosen in a chat made here, whose drain moves it, is told '
       'under its current id, and made again there', () async {
     await signIn('ada@example.com', 'pw-ada');
-    final storing = drainAlreadyWaiting();
+    final storing = (await drainAlreadyWaiting()).over;
     final old = await localChat();
     final transcript = (await chats.get(old))!.messages;
     final answer = transcript.last;
@@ -634,7 +642,7 @@ void main() {
   /// is held at the server: the turn's notice waits for it. With the chat,
   /// that drain's end, whatever it ends in.
   Future<(String, Future<void>)> creationHeld() async {
-    final storing = drainAlreadyWaiting();
+    final storing = (await drainAlreadyWaiting()).over;
     owui.chats.holdNewChats = Completer<void>();
     final old = await localChat();
     reachServer();
@@ -670,6 +678,7 @@ void main() {
     await left.close();
     owui.chats.holdNewChats!.complete();
     await storing;
+    await owui.chats.storedAs(() => owui.chats.stored.isNotEmpty);
     expect(owui.chats.stored, hasLength(1));
 
     await accounts.switchTo(AccountRef(accountId: ada));
@@ -1261,8 +1270,11 @@ void main() {
 
     await chats.rename(scoped, 'The shelf question');
     await chats.setArchived(scoped, value: true);
+    // The server is told behind the answers.
+    await owui.chats.storedAs(
+      () => owui.chats.stored[now]!['archived'] == true,
+    );
     expect(owui.chats.stored[now]!['title'], 'The shelf question');
-    expect(owui.chats.stored[now]!['archived'], isTrue);
   });
 
   // How a rename and a save of the chat are ordered is tested in the core
@@ -1293,96 +1305,20 @@ void main() {
         return held;
       }
 
-      step('a rename that waited for the chat while another account took '
-          'charge is refused, and the chat keeps its title', () async {
+      step('the rename is answered while the save is out, and is sent behind '
+          'it', () async {
         await signIn('ada@example.com', 'pw-ada');
         final (_, now) = await movedChat();
-        final title = owui.chats.stored[now]!['title'];
         final save = await saveOnItsWay(now);
 
-        final renaming = chats.rename(now, renamed);
-        final switched = Completer<void>();
-        final watch = runtime.container.listen<int>(
-          accountSwitchCountProvider,
-          (_, _) {
-            if (!switched.isCompleted) switched.complete();
-          },
-        );
-        final bob = signIn('bob@example.com', 'pw-bob');
-        await switched.future;
-        watch.close();
+        final list = await chats.rename(now, renamed);
+        expect(list.chats.singleWhere((c) => c.id == now).title, renamed);
+        expect(owui.chats.stored[now]!['title'], isNot(renamed));
+
         save.complete();
-
-        await expectLater(
-          renaming,
-          throwsA(
-            isA<RpcError>().having(
-              (e) => e.code,
-              'code',
-              ConduitErrorCodes.sessionExpired,
-            ),
-          ),
+        await owui.chats.storedAs(
+          () => owui.chats.stored[now]!['title'] == renamed,
         );
-        await bob;
-        expect(owui.chats.stored[now]!['title'], title);
-      });
-
-      step('a rename whose account changed while it re-read the chat tells '
-          'the account in charge nothing of it', () async {
-        holdSyncCycles();
-        await signIn('ada@example.com', 'pw-ada');
-        final storing = drainAlreadyWaiting();
-        final told = <Object?>[];
-        final untap = events.tap((event, _, payload) {
-          if (event == ConduitEvents.chatsChanged) told.add(payload);
-        });
-        addTearDown(untap);
-        final (old, now) = await movedChat();
-        bool toldOf(Object? payload) =>
-            payload is Map && payload['chatId'] == now;
-        bool toldOfOld(Object? payload) =>
-            payload is Map && payload['chatId'] == old;
-        // The turn that made the chat tells of it before the rename, whose own
-        // word is the one looked for: under the id it is stored under, though
-        // another drain stored it.
-        bool turnTold(Object? payload) => toldOf(payload) || toldOfOld(payload);
-        if (!told.any(turnTold)) {
-          final settled = Completer<void>();
-          final untapSettled = events.tap((event, _, payload) {
-            if (event == ConduitEvents.chatsChanged &&
-                turnTold(payload) &&
-                !settled.isCompleted) {
-              settled.complete();
-            }
-          });
-          await settled.future;
-          untapSettled();
-        }
-        expect(told.where(toldOfOld), isEmpty);
-        await storing;
-        told.clear();
-        final reread = owui.chats.holdChatReads = Completer<void>();
-        owui.chats.chatReadAsked = Completer<void>();
-
-        final renaming = chats.rename(now, renamed);
-        await owui.chats.chatReadAsked.future;
-        final switched = Completer<void>();
-        final watch = runtime.container.listen<int>(
-          accountSwitchCountProvider,
-          (_, _) {
-            if (!switched.isCompleted) switched.complete();
-          },
-        );
-        final bob = signIn('bob@example.com', 'pw-bob');
-        await switched.future;
-        watch.close();
-        owui.chats.holdChatReads = null;
-        reread.complete();
-        await renaming;
-        await bob;
-
-        expect(owui.chats.stored[now]!['title'], renamed);
-        expect(told.where(toldOf), isEmpty);
       });
     },
   );
@@ -1434,7 +1370,14 @@ final class _MoveLookups extends QueryInterceptor {
 final class _DrainGate {
   final Completer<void> _opened = Completer<void>();
 
-  Future<void> wait() => _opened.future;
+  /// The zone's key of a completer for as its drain comes here.
+  static const waits = #drainWaits;
+
+  Future<void> wait() {
+    final came = Zone.current[waits] as Completer<void>?;
+    if (came != null && !came.isCompleted) came.complete();
+    return _opened.future;
+  }
 
   void open() {
     if (!_opened.isCompleted) _opened.complete();

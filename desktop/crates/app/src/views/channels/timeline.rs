@@ -82,7 +82,7 @@ pub struct ChannelTimeline {
     drawn: HashSet<String>,
     hovered: Option<String>,
     /// The field an own message is edited in, by message id.
-    edit: Option<(String, Entity<TextareaState>, Subscription)>,
+    pub(super) edit: Option<(String, Entity<TextareaState>, Subscription)>,
     /// Scrolled away from the end: Jump to Latest shows.
     pub away: bool,
     _subscriptions: Vec<Subscription>,
@@ -229,7 +229,7 @@ impl ChannelTimeline {
         self.seen = store.revision();
         let rows = match &self.source {
             Source::Channel => channel_rows(
-                store.list.messages(),
+                &store.shown(None),
                 &store.app_replies,
                 store.list.has_older,
                 store.loaded,
@@ -239,7 +239,7 @@ impl ChannelTimeline {
             Source::Thread(parent) => match &store.thread {
                 Some(thread) if &thread.parent_id == parent => thread_rows(
                     store.message(parent),
-                    thread.list.messages(),
+                    &store.shown(Some(parent)),
                     &store.app_replies,
                     thread.list.has_older,
                     thread.failed.is_some(),
@@ -251,12 +251,8 @@ impl ChannelTimeline {
         let version = |row: &TimelineRow| -> u64 {
             match row {
                 TimelineRow::Message { id, .. } => match &self.source {
-                    Source::Channel => store.list.version(id),
-                    Source::Thread(_) => store
-                        .thread
-                        .as_ref()
-                        .map(|t| t.list.version(id))
-                        .unwrap_or(0),
+                    Source::Channel => store.version_of(id, None),
+                    Source::Thread(parent) => store.version_of(id, Some(parent)),
                 },
                 TimelineRow::Parent(id) => store.parent_version(id),
                 TimelineRow::AppReply {
@@ -277,7 +273,7 @@ impl ChannelTimeline {
         };
         let keys: Vec<String> = rows.iter().map(TimelineRow::key).collect();
         let versions: Vec<u64> = rows.iter().map(version).collect();
-        let editing = store.editing.clone();
+        let editing = store.editing_in(self.in_thread()).cloned();
         let _ = store;
         let (prefix, suffix) = splice_range(&self.keys, &keys);
         let old_mid = prefix..self.keys.len() - suffix;
@@ -327,6 +323,10 @@ impl ChannelTimeline {
         cx.notify();
     }
 
+    fn in_thread(&self) -> bool {
+        matches!(self.source, Source::Thread(_))
+    }
+
     fn remeasure_message(&self, id: &str) {
         let key = format!("m-{id}");
         let parent = format!("p-{id}");
@@ -351,6 +351,8 @@ impl ChannelTimeline {
         let field = cx.new(|cx| {
             let mut s = TextareaState::new(window, cx).auto_grow(1, 12);
             s.set_value(text, window, cx);
+            let end = s.value().len();
+            s.set_selected_range(end..end, cx);
             s.submit_on_enter(true)
         });
         let message_id = id.to_string();
@@ -392,7 +394,8 @@ impl ChannelTimeline {
         if let Some((id, ..)) = self.edit.take() {
             self.remeasure_message(&id);
         }
-        self.store.update(cx, |s, cx| s.start_editing(None, cx));
+        self.store
+            .update(cx, |s, cx| s.start_editing(None, false, cx));
     }
 
     /// The TextView state for `key`'s markdown, kept while it is drawn.
@@ -548,10 +551,12 @@ impl ChannelTimeline {
             return div().into_any_element();
         };
         let details = store.details.clone();
-        let editing = store.editing.as_deref() == Some(id);
+        let editing = store.editing_in(self.in_thread()).is_some_and(|e| e == id);
         let edit_draft = store.edit_draft.clone().filter(|_| editing);
         let pending_app = store.pending_actions.iter().any(|m| m == id);
-        let in_thread = matches!(self.source, Source::Thread(_));
+        let in_thread = self.in_thread();
+        // The server doesn't have it: whether it wasn't sent.
+        let sending = store.sending(id).map(|s| s.failed);
         let _ = store;
         let t = cx.conduit().clone();
         let l = cx.l10n().clone();
@@ -564,8 +569,8 @@ impl ChannelTimeline {
         let key = format!("{}-{}", if parent { "p" } else { "m" }, message.id);
         let row_id = ElementId::Name(key.clone().into());
         // A row Tab has reached shows its actions as hovering does.
-        let focused = conduit_components::views::focus::control_focus_handle(&row_id, window, cx)
-            .contains_focused(window, cx);
+        let row_focus = conduit_components::views::focus::control_focus_handle(&row_id, window, cx);
+        let focused = row_focus.contains_focused(window, cx);
         let hovered = self.hovered.as_deref() == Some(key.as_str()) || focused;
 
         // ── Gutter: the avatar, or the time on hover in a run ──
@@ -678,6 +683,7 @@ impl ChannelTimeline {
                             .child(
                                 div()
                                     .flex_1()
+                                    .min_w_0()
                                     .text_size(px(m.caption))
                                     .text_color(r.text_subtle)
                                     .child(SharedString::from(l.desktop_channel_edit_hint())),
@@ -790,8 +796,26 @@ impl ChannelTimeline {
             column = column.child(self.reactions(&message, can_post, &l, &t));
         }
 
+        let column = match sending {
+            Some(failed) => {
+                let (pane, message) = (self.pane.clone(), id.to_string());
+                let state = super::unsent::Unsent {
+                    id,
+                    failed,
+                    reason: None,
+                    own: false,
+                    retry: Rc::new(move |_, window, cx| {
+                        let _ = pane.update(cx, |p, cx| p.send_again(&message, window, cx));
+                    }),
+                };
+                let content = super::unsent::content(column.into_any_element(), state, &l, &t);
+                div().flex_1().min_w_0().child(content)
+            }
+            None => column,
+        };
+
         // ── Hover actions ──
-        let actions = (hovered && !editing).then(|| {
+        let actions = (hovered && !editing && sending.is_none()).then(|| {
             self.hover_actions(&message, parent, in_thread, can_post, moderator, &l, &t, cx)
         });
 
@@ -812,10 +836,14 @@ impl ChannelTimeline {
                 window,
                 cx,
             )
-            // Return (or Space) on a row Tab has reached opens its menu.
+            // Return (or Space) on a row Tab has reached opens its menu. The keys of
+            // what is in it, as its edit field, are not the row's.
             .on_key_down(move |e: &gpui_kit::KeyDownEvent, window, cx| {
                 let key = e.keystroke.key.as_str();
-                if e.keystroke.modifiers.modified() || !matches!(key, "enter" | "space") {
+                if !row_focus.is_focused(window)
+                    || e.keystroke.modifiers.modified()
+                    || !matches!(key, "enter" | "space")
+                {
                     return;
                 }
                 // Under the row's first line, as a right-click there would.
@@ -1073,7 +1101,7 @@ impl ChannelTimeline {
                 button("edit", IconName::Pencil, l.channel_message_edit()).on_click(Rc::new(
                     move |_, _, cx| {
                         let i = i.clone();
-                        let _ = s.update(cx, |s, cx| s.start_editing(Some(i), cx));
+                        let _ = s.update(cx, |s, cx| s.start_editing(Some(i), in_thread, cx));
                     },
                 )),
             );

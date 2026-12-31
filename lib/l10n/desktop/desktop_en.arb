@@ -4614,6 +4614,10 @@
   "@desktopQuickAskEmptyNotSaved": {
     "description": "Empty state of the Quick Ask window before the first question, where the answer is not saved: the server allows this account temporary chats only."
   },
+  "desktopQuickAskNotSentInChat": "Your message wasn't sent. It's in its chat's message box.",
+  "@desktopQuickAskNotSentInChat": {
+    "description": "In the Quick Ask window's footer after New Chat: a message sent before that, in a chat that is stored, was not sent. Its words wait unsent in the message box of that chat, in the main window."
+  },
   "desktopOpenInConduit": "Open in Conduit",
   "@desktopOpenInConduit": {
     "description": "Button in the Quick Ask window that shows the main window on the same conversation."
@@ -4662,6 +4666,15 @@
   "desktopChannelSaveFailed": "The channel wasn't saved.",
   "@desktopChannelSaveFailed": {
     "description": "Error in the channel sheet when the server did not make or change the channel."
+  },
+  "desktopChannelEditRefused": "Conduit couldn't change “{channel}”. Try again.",
+  "@desktopChannelEditRefused": {
+    "description": "Notice when the server did not take a change of a channel's name or description that already showed; the channel is as it was again. Its button opens the form with what was typed.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
   },
   "desktopChannelMarkRead": "Mark as Read",
   "@desktopChannelMarkRead": {
@@ -5039,7 +5052,7 @@
   "@desktopCloseToMenuBar": {
     "description": "Switch in Settings > Desktop: closing the main window keeps the app running with a menu-bar item."
   },
-  "desktopCloseToMenuBarDescription": "Closing the window keeps Conduit running in the menu bar, so Quick Ask and notifications keep working.",
+  "desktopCloseToMenuBarDescription": "Closing the window keeps Conduit running in the menu bar, so Quick Ask and notifications keep working. While this is on, Conduit has no Dock icon and no menus at the top of the screen.",
   "@desktopCloseToMenuBarDescription": {
     "description": "Help under the close-to-menu-bar switch."
   },
@@ -5803,6 +5816,15 @@
   "desktopHermesRoomInfoMenu": "Room Info…",
   "@desktopHermesRoomInfoMenu": {
     "description": "Menu item and toolbar button that opens a Hermes Group Chat's Room Info sheet (purpose, notes, who answers, its bots)."
+  },
+  "desktopHermesRoomRenameRefused": "Conduit couldn't rename “{room}”. Try again.",
+  "@desktopHermesRoomRenameRefused": {
+    "description": "Notice when Hermes did not take a Group Chat's new name that already showed; the room has its old name again. Its button opens Room Info with the name that was typed.",
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
   },
   "desktopHermesDisbandRoomMenu": "Disband Room…",
   "@desktopHermesDisbandRoomMenu": {

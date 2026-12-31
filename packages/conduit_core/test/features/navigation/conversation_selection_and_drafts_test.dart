@@ -109,6 +109,7 @@ Future<void> _select(_Row row) async {
     container.read(_selection).pendingConversationId,
     conversationScopedId(target),
   );
+  expect(container.read(_selection).pendingTitle, target.title);
   if (row['loadsBefore'] == 1) {
     await loading.future;
   } else {
@@ -195,8 +196,9 @@ class _Store extends Fake implements ComposerDraftStore {
   Future<void> saveOver(
     String scope,
     String chatId,
-    String Function(String row) content,
-  ) => save(scope, chatId, content(rows[chatId] ?? ''));
+    String Function(String row) content, {
+    Set<String> instead = const {},
+  }) => save(scope, chatId, content(rows[chatId] ?? ''));
 
   @override
   Future<void> save(String scope, String chatId, String content) async {

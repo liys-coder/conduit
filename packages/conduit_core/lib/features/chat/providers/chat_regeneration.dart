@@ -171,6 +171,14 @@ hermesDesktopRewindTarget({
   );
 }
 
+/// An answer that is on the page before its run is made ready, and what is told
+/// as it goes on to that.
+typedef HermesShownAnswer = ({
+  String answer,
+  DateTime since,
+  void Function() goesOut,
+});
+
 Future<void> _regenerateHermesMessage(
   dynamic ref, {
   required Model selectedModel,
@@ -186,14 +194,16 @@ Future<void> _regenerateHermesMessage(
 
   /// The edit this sends, as it is kept. What is asked again may be one, too.
   SentMessage? kept,
+  HermesShownAnswer? shown,
+  void Function()? onTaken,
 }) async {
   final reasoningEffort = _reasoningEffortOf(ref, selectedModel);
   final activeAtStart = ref.read(activeConversationProvider) as Conversation?;
   final mutationOwner = captureChatMutationOwner(ref, activeAtStart);
-  final existingMessages = List<ChatMessage>.from(
-    ref.read(chatMessagesProvider) as List<ChatMessage>,
-    growable: false,
-  );
+  final existingMessages = [
+    for (final message in ref.read(chatMessagesProvider) as List<ChatMessage>)
+      if (message.id != shown?.answer) message,
+  ];
   final previousAssistant = existingMessages.lastOrNull?.role == 'assistant'
       ? existingMessages.last
       : null;
@@ -226,7 +236,8 @@ Future<void> _regenerateHermesMessage(
       null;
   final replayedFiles = replayedUser?.files ?? const <Map<String, dynamic>>[];
   final replayedAttachments = replayedUser?.attachmentIds ?? const <String>[];
-  final assistantMessageId = previousAssistant?.id ?? const Uuid().v4();
+  final assistantMessageId =
+      shown?.answer ?? previousAssistant?.id ?? const Uuid().v4();
   // A prompt kept off a model switch stays unsent until Hermes takes it: a
   // replay that ends before then leaves it as it was.
   final keptUnsent =
@@ -241,7 +252,7 @@ Future<void> _regenerateHermesMessage(
     id: assistantMessageId,
     role: 'assistant',
     content: '',
-    timestamp: DateTime.now(),
+    timestamp: shown?.since ?? DateTime.now(),
     model: selectedModel.id,
     isStreaming: isStreaming,
     error: error,
@@ -255,24 +266,25 @@ Future<void> _regenerateHermesMessage(
     },
   );
   void installAssistant(ChatMessage message) {
-    if (previousAssistant == null) {
+    if (shown != null) {
+      notifier.updateMessageById(shown.answer, (_) => message);
+    } else if (previousAssistant == null) {
       notifier.addMessage(message);
     } else {
       notifier.updateLastMessageWithFunction((_) => message);
     }
   }
 
-  if (replayedFiles.any(
-    (file) =>
-        file['source'] == 'hermes_desktop_file' ||
-        file['source'] == 'hermes_responses_file',
-  )) {
+  if (!questionGoesAgain(replayedUser, answer: previousAssistant)) {
     const error = HermesAttachmentsUnsupportedException(
       FileRefusal(FileRefusalReason.notRegenerated),
     );
-    installAssistant(
-      assistantMessage(isStreaming: false, error: chatMessageErrorFor(error)),
-    );
+    // An answer that is there stays.
+    if (previousAssistant == null) {
+      installAssistant(
+        assistantMessage(isStreaming: false, error: chatMessageErrorFor(error)),
+      );
+    }
     throw error;
   }
   final useResponses =
@@ -287,7 +299,12 @@ Future<void> _regenerateHermesMessage(
   bool overtaken() =>
       !chatMutationTokenStillActive(ref, mutationOwner) ||
       !configController.sessionActionAdmissionIsCurrent(configAdmission) ||
-      !identical(ref.read(hermesApiServiceProvider), serviceGeneration);
+      !identical(ref.read(hermesApiServiceProvider), serviceGeneration) ||
+      // Stopped, or no longer here.
+      shown != null &&
+          !(ref.read(chatMessagesProvider) as List<ChatMessage>).any(
+            (message) => message.id == shown.answer && message.isStreaming,
+          );
   if (overtaken()) return;
   // A Desktop Gateway session keeps its own transcript: the replayed turn is
   // cut from it and sent again into that session, so every Hermes surface
@@ -325,7 +342,20 @@ Future<void> _regenerateHermesMessage(
   // placeholder; its previous content remains available through [versions].
   final assistant = assistantMessage(isStreaming: true);
   installAssistant(assistant);
+  // Hermes stores the question anew: the time line is above it, not above its
+  // answer.
+  if (replayedUser != null) {
+    notifier.updateMessageById(
+      replayedUser.id,
+      (ChatMessage question) => question.copyWith(
+        timestamp: assistant.timestamp,
+        timeUnknown: false,
+      ),
+    );
+  }
+  shown?.goesOut();
   final sent = _editGoesOut(ref, kept, replayedUser, rewind);
+  var hasIt = false;
   await _dispatchHermesRunFromChat(
     ref,
     model: selectedModel,
@@ -335,6 +365,10 @@ Future<void> _regenerateHermesMessage(
     existingMessages: continuityMessages,
     question: question,
     kept: sent,
+    onSessionTaken: () {
+      hasIt = true;
+      onTaken?.call();
+    },
     forceNewSession: rewind == null,
     truncateBeforeRowId: rewind?.rowId,
     truncateSeenThroughRowId: rewind?.lastRowId,
@@ -373,6 +407,54 @@ Future<void> _regenerateHermesMessage(
           )
         : null,
   );
+  // Never stored anew, it has its old time there. An edit takes itself back.
+  if (hasIt || shown != null || replayedUser == null) return;
+  notifier.updateMessageById(
+    replayedUser.id,
+    (ChatMessage question) => question.timestamp == assistant.timestamp
+        ? question.copyWith(
+            timestamp: replayedUser.timestamp,
+            timeUnknown: replayedUser.timeUnknown,
+          )
+        : question,
+  );
+}
+
+/// Refuses to answer the last question again where [buildDirectChatMessages] would
+/// refuse it: for a document whose text isn't from here, or a PDF that no reading from
+/// here names. Null when nothing has to be read for that, and where there is no answer
+/// to lose.
+Future<void>? _requireDirectFilesHere(dynamic ref, _ResolvedDirectRoute route) {
+  final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  final answer = messages.lastOrNull;
+  if (answer?.role != 'assistant') return null;
+  final question = messages.where((m) => m.role == 'user').lastOrNull;
+  const refusal = DirectFileRefusedException(
+    FileRefusal(FileRefusalReason.notRegenerated),
+  );
+  if (!questionGoesAgain(question, answer: answer)) throw refusal;
+  const checked = {'direct_local', 'direct_openrouter_pdf'};
+  final files = [
+    for (final file in question?.files ?? const <Map<String, dynamic>>[])
+      if (checked.contains(file['source'])) file,
+  ];
+  if (files.isEmpty) return null;
+  return () async {
+    final key =
+        await ref.read(directDeviceTrustKeyProvider.future) as List<int>;
+    final read = trustedOpenRouterFileAnnotationEnvelope(
+      answer!.metadata?[kOpenRouterFileAnnotationsMetadataKey],
+      verificationKey: key,
+      profile: route.profile,
+    ).attachmentIds;
+    final here = files.every(
+      (file) => file['source'] == 'direct_local'
+          ? trustedDirectDocumentFromDescriptor(file, verificationKey: key) !=
+                null
+          : read.contains(file['url']),
+    );
+    if (!here) throw refusal;
+  }();
 }
 
 Future<void> _regenerateDirectMessage(
@@ -418,7 +500,9 @@ Future<void> _regenerateDirectMessage(
   }
   if (userIndex < 0) return;
 
-  // Before the answer there is replaced: refused, it stays.
+  final visiblePreviousAssistant = existing.lastOrNull?.role == 'assistant'
+      ? existing.last
+      : null;
   final imageModel = _imageModelFor(
     ref,
     route,
@@ -426,9 +510,6 @@ Future<void> _regenerateDirectMessage(
     enableImageGeneration: enableImageGeneration,
   );
 
-  final visiblePreviousAssistant = existing.lastOrNull?.role == 'assistant'
-      ? existing.last
-      : null;
   final previousAssistant = visiblePreviousAssistant == null
       ? null
       : _directRegenerationCompletedBase(visiblePreviousAssistant);
@@ -933,6 +1014,8 @@ Future<void> regenerateMessage(
   String? hermesPreviousUserContent,
   bool hermesPromptNeverSent = false,
   SentMessage? hermesKept,
+  HermesShownAnswer? hermesShown,
+  void Function()? onHermesTaken,
 
   /// What was asked about its Hermes chat before; null when nothing was.
   HermesHistoryQuestion? hermesQuestion,
@@ -1094,6 +1177,8 @@ Future<void> regenerateMessage(
       question: hermesQuestion ?? HermesHistoryQuestion(),
       requireWanted: requireWanted,
       kept: hermesKept,
+      shown: hermesShown,
+      onTaken: onHermesTaken,
     );
     return;
   }
@@ -1114,6 +1199,11 @@ Future<void> regenerateMessage(
     throw Exception('No active conversation');
   }
   if (!reviewerMode && directRoute != null) {
+    // Before the answer there is replaced: refused, it stays.
+    if (_requireDirectFilesHere(ref, directRoute) case final checked?) {
+      await checked;
+      if (!ownsCurrentPreparationState()) return;
+    }
     await _regenerateDirectMessage(ref, route: directRoute, choices: choices);
     return;
   }
@@ -1125,6 +1215,7 @@ Future<void> regenerateMessage(
     ref,
     [selectedModel],
     address: openWebUiDirectRoute?.profile.baseUrl,
+    onlyAnswerer: true,
   );
   final regenerationOwner = captureOpenWebUiCompletionOwner(
     ref,
@@ -1181,19 +1272,7 @@ Future<void> regenerateMessage(
       userMessage: userMessageContent,
     );
 
-    // Simulate streaming response
-    final words = responseText.split(' ');
-    for (final word in words) {
-      await Future.delayed(const Duration(milliseconds: 40));
-      if (!chatMutationTokenStillActive(ref, regenerationMutationOwner)) {
-        return;
-      }
-      ref.read(chatMessagesProvider.notifier).appendToLastMessage('$word ');
-    }
-
-    if (!chatMutationTokenStillActive(ref, regenerationMutationOwner)) return;
-    ref.read(chatMessagesProvider.notifier).finishStreaming();
-    await _saveConversationLocally(ref);
+    await _writeDemoAnswer(ref, responseText, assistantMessage.id);
     return;
   }
 

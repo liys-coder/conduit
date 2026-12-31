@@ -55,6 +55,7 @@ use gpui_kit::{AsyncApp, Context, Entity, EventEmitter, Subscription, Task, Weak
 use serde_json::Value;
 
 mod account_rule;
+pub mod coming_back;
 mod server_status;
 
 use super::accounts::AccountsStore;
@@ -227,6 +228,7 @@ pub struct SessionStore {
     generation: u64,
     /// The account-list signature the last refresh saw.
     seen_accounts: Option<String>,
+    coming_back: bool,
     /// Asks made since the route was last known ([`RESOLVE_ATTEMPTS`]).
     resolve_attempts: u32,
     /// `direct.list`/`hermes.settings` answers still to come in this
@@ -237,6 +239,10 @@ pub struct SessionStore {
     /// A signed-out account's pasted-token notice is owed: `auth.status` is
     /// read again, in its own slot, until a read applies (`server_status`).
     notice_owed: bool,
+    /// Whether a server that answers now is told as back, and the items it was
+    /// looked for since ([`Self::look_for_server`]).
+    owes_server_back: bool,
+    looked_for: Vec<conduit_protocol::WorkspaceRef>,
     _notice: Option<Task<()>>,
     _backends: Vec<Task<()>>,
     _status: Option<Task<()>>,
@@ -272,8 +278,7 @@ impl SessionStore {
             let list = accounts.read(cx).list.as_ref();
             let sig = list.map(signature);
             if list.is_some() {
-                let in_charge = accounts.read(cx).scope_key();
-                this.forget_other_account(in_charge);
+                this.account_in_charge_is_known(cx);
             }
             if sig.is_some() && sig != this.seen_accounts {
                 this.seen_accounts = sig;
@@ -299,11 +304,14 @@ impl SessionStore {
             preview: None,
             generation: 0,
             seen_accounts: None,
+            coming_back: false,
             resolve_attempts: 0,
             backends_pending: 0,
             _refresh: None,
             _auth: None,
             notice_owed: false,
+            owes_server_back: false,
+            looked_for: vec![],
             _notice: None,
             _backends: vec![],
             _status: None,
@@ -410,13 +418,12 @@ impl SessionStore {
         }
         if self.facts_for != active {
             self.facts_for = active;
+            self.coming_back = false;
             self.auth = None;
-            self.server = None;
             self.system_capabilities = None;
             self.capabilities_failed = false;
-            self._status = None;
-            self._recheck = None;
             self._capabilities = None;
+            self.forget_server();
         }
     }
 
@@ -476,11 +483,10 @@ impl SessionStore {
         cx: &mut Context<Self>,
     ) {
         self.request = Some(request);
-        self.auth = None;
+        self.starts_anew(cx);
         self.server = None;
         self.direct = None;
         self.hermes = None;
-        self.system_capabilities = None;
         self.capabilities_failed = false;
         self.error = None;
         self.seen_accounts = None;
@@ -577,8 +583,7 @@ impl SessionStore {
             self.keep_resolving(None, cx);
             return;
         }
-        let in_charge = self.accounts.read(cx).scope_key();
-        self.forget_other_account(in_charge);
+        self.account_in_charge_is_known(cx);
         let auth = self.rpc.call::<methods::AuthStatus>(&NoParams);
         // Only probe onboarding again when no Open WebUI or LibreChat account
         // is active (`derive_route` never reads `needs_onboarding` when one is).
@@ -628,12 +633,12 @@ impl SessionStore {
     /// ends the asking.
     fn keep_resolving(&mut self, failed: Option<RpcError>, cx: &mut Context<Self>) {
         if self.preview.is_some() || self.route(cx) != Route::Unknown {
-            self.resolve_attempts = 0;
-            self._resolve = None;
+            self.route_is_known();
             return;
         }
         if self.resolve_attempts >= RESOLVE_ATTEMPTS {
             log::warn!("session: still no route after {RESOLVE_ATTEMPTS} attempts");
+            self.coming_back = false;
             self.error = Some(failed.unwrap_or_else(|| {
                 conduit_daemon::protocol::error(
                     UNRESOLVED,
@@ -672,13 +677,6 @@ impl SessionStore {
         ));
     }
 
-    /// The last `servers.status` answer said out of reach.
-    fn server_unreachable_now(&self) -> bool {
-        self.server
-            .as_ref()
-            .is_some_and(|s| s.reachability == ServerReachability::Unreachable)
-    }
-
     /// `direct.list` and `hermes.settings` may wait on a server: each lands
     /// as soon as it answers, and neither holds back the other.
     fn read_backends(&mut self, cx: &mut Context<Self>) {
@@ -711,8 +709,7 @@ impl SessionStore {
     fn backend_landed(&mut self, cx: &mut Context<Self>) {
         self.backends_pending = self.backends_pending.saturating_sub(1);
         if self.route(cx) != Route::Unknown {
-            self.resolve_attempts = 0;
-            self._resolve = None;
+            self.route_is_known();
         }
         cx.notify();
     }
