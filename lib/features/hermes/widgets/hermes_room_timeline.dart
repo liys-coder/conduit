@@ -55,7 +55,7 @@ class HermesRoomTimelineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final item = this.item;
-    return switch (item) {
+    final row = switch (item) {
       HermesRoomMessageItem() =>
         item.own
             ? _OwnMessage(item: item, onRetry: onRetry, onDrop: onDrop)
@@ -73,6 +73,14 @@ class HermesRoomTimelineRow extends StatelessWidget {
         onStop: onStop,
       ),
     };
+    if (item is HermesRoomMessageItem && context.chatAppearance.customInsets) {
+      return ChatMessageInsets(
+        reading: context.chatAppearance,
+        question: item.own,
+        child: row,
+      );
+    }
+    return row;
   }
 
   /// Two bots may share a name, so the seat and the poster decide.
@@ -99,7 +107,9 @@ class _OwnMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
-    final maxWidth = math.min(MediaQuery.sizeOf(context).width * 0.78, 640.0);
+    final maxWidth = context.chatAppearance.customQuestion
+        ? double.infinity
+        : math.min(MediaQuery.sizeOf(context).width * 0.78, 640.0);
     final bubble = Container(
       key: ValueKey<String>('hermes-room-own-${item.seq}'),
       padding: const EdgeInsets.symmetric(
@@ -114,18 +124,20 @@ class _OwnMessage extends StatelessWidget {
       ),
       child: Text(
         item.text,
-        style: AppTypography.chatMessageStyle.copyWith(
-          color: theme.chatBubbleUserText,
-        ),
+        style: context
+            .chatStyle(ChatMetric.question)
+            .copyWith(color: theme.chatBubbleUserText),
       ),
     );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        Spacing.xxl,
-        Spacing.sm,
-        Spacing.md,
-        Spacing.xs,
-      ),
+      padding: context.chatAppearance.customInsets
+          ? const EdgeInsets.only(top: Spacing.sm, bottom: Spacing.xs)
+          : const EdgeInsets.fromLTRB(
+              Spacing.xxl,
+              Spacing.sm,
+              Spacing.md,
+              Spacing.xs,
+            ),
       child: Align(
         alignment: Alignment.centerRight,
         child: ConstrainedBox(
@@ -202,9 +214,9 @@ class _AuthorMessage extends StatelessWidget {
     final text = ConduitMarkdownPreprocessor.normalize(item.text);
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        Spacing.md,
+        context.chatAppearance.customInsets ? 0 : Spacing.md,
         showAuthor ? Spacing.sm : 1,
-        Spacing.md,
+        context.chatAppearance.customInsets ? 0 : Spacing.md,
         1,
       ),
       child: Row(

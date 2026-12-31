@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:conduit/features/settings/chat_appearance_sections.dart';
+import 'package:conduit/shared/theme/chat_appearance.dart';
+
 import 'package:flutter/foundation.dart'
     show LicenseParagraph, LicenseRegistry, TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
@@ -106,7 +109,6 @@ import '../../shared/services/navigation_service.dart';
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
-import 'package:conduit_core/utils/read_settled.dart' show forgetFailure;
 
 import '../../shared/theme/theme_providers.dart';
 import '../../shared/services/app_package_info.dart';
@@ -1738,6 +1740,7 @@ class NativeSheetHydrationService {
                 ),
               ],
             ),
+            ...readingSections(l10n, _ref.read(chatAppearanceProvider)),
             NativeSheetSectionConfig(
               footer: l10n.slidingSidebarDescription,
               items: [

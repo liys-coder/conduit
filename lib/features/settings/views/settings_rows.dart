@@ -556,7 +556,9 @@ class _SettingsSliderRowState extends State<_SettingsSliderRow> {
   /// wait, two decimals otherwise.
   String _label(double value) => widget.item.id == 'stt-silence-duration'
       ? '${(value / 1000).toStringAsFixed(1)}s'
-      : value.toStringAsFixed(2);
+      : value.toStringAsFixed(
+          widget.item.id.startsWith('chat-metric-') ? 0 : 2,
+        );
 
   double _snapped(double value) {
     final divisions = widget.item.divisions;

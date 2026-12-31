@@ -1473,6 +1473,22 @@
   "@themePaletteCatppuccinDescription": {
     "description": "Description of the Catppuccin palette."
   },
+  "chatTypeface": "チャットのフォント",
+  "chatFontImport": "フォントを読み込む（TTF・OTF）",
+  "chatSystemFont": "システムフォントに戻す",
+  "chatFontError": "32 MB 以下の有効な TTF または OTF ファイルを選択してください。",
+  "chatTypeSize": "チャットの文字サイズ",
+  "chatMyMessages": "自分のメッセージ",
+  "chatAnswers": "アシスタントの返信",
+  "chatComposerSize": "入力欄",
+  "chatCodeSize": "コードブロック",
+  "chatLeftSpace": "左余白",
+  "chatRightSpace": "右余白",
+  "chatResetReading": "文字サイズと余白をリセット",
+  "themePaletteOceanLabel": "オーシャンブルー",
+  "themePaletteJadeLabel": "翡翠色",
+  "themePaletteBerryLabel": "ベリーローズ",
+  "themePaletteSandLabel": "サンドストーン",
   "themePaletteTangerineLabel": "タンジェリン",
   "@themePaletteTangerineLabel": {
     "description": "Palette name for Tangerine colors."

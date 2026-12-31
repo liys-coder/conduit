@@ -1,3 +1,6 @@
+import 'package:conduit_core/features/chat/views/chat_status_display.dart';
+import 'package:conduit_core/models/chat_message.dart';
+
 import '../models/direct_completion.dart';
 
 /// LM Studio event names and namespaced phase/fraction progress extensions.
@@ -44,5 +47,22 @@ DirectProgressUpdate? directStreamProgress(
         ? value.toDouble().clamp(0, 1)
         : null,
     done: type == 'model_load.end' || type == 'prompt_processing.end',
+  );
+}
+
+ChatStatusUpdate directProgressStatus(DirectProgressUpdate event) {
+  final action = switch (event.phase) {
+    DirectProgressPhase.modelLoad => 'model_load',
+    DirectProgressPhase.promptProcessing => 'prompt_processing',
+  };
+  final fraction = event.fraction;
+  final percent = fraction != null && fraction.isFinite
+      ? (fraction.clamp(0, 1) * 100).round()
+      : null;
+  final label = resolveStatusDescription(ChatStatusUpdate(action: action));
+  return ChatStatusUpdate(
+    action: action,
+    description: percent == null ? label : '$label · $percent%',
+    done: event.done,
   );
 }

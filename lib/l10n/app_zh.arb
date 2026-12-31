@@ -860,6 +860,22 @@
   "@themePaletteCatppuccinDescription": {
     "description": "Description of the Catppuccin palette."
   },
+  "chatTypeface": "聊天字体",
+  "chatFontImport": "导入字体（TTF 或 OTF）",
+  "chatSystemFont": "恢复系统字体",
+  "chatFontError": "请选择有效的 TTF 或 OTF 字体文件，大小不超过 32 MB。",
+  "chatTypeSize": "聊天字号",
+  "chatMyMessages": "我的消息",
+  "chatAnswers": "助手回复",
+  "chatComposerSize": "输入框",
+  "chatCodeSize": "代码块",
+  "chatLeftSpace": "左边距",
+  "chatRightSpace": "右边距",
+  "chatResetReading": "恢复默认字号和边距",
+  "themePaletteOceanLabel": "深海蓝",
+  "themePaletteJadeLabel": "翡翠绿",
+  "themePaletteBerryLabel": "莓果红",
+  "themePaletteSandLabel": "暖砂岩",
   "themePaletteTangerineLabel": "橘色",
   "@themePaletteTangerineLabel": {
     "description": "Palette name for Tangerine colors."

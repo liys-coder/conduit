@@ -1880,6 +1880,70 @@
   "@themePaletteCatppuccinDescription": {
     "description": "Description of the Catppuccin palette."
   },
+  "chatTypeface": "Chat font",
+  "@chatTypeface": {
+    "description": "Appearance settings. Chat font."
+  },
+  "chatFontImport": "Import font (TTF or OTF)",
+  "@chatFontImport": {
+    "description": "Appearance settings. Import font (TTF or OTF)."
+  },
+  "chatSystemFont": "Use system font",
+  "@chatSystemFont": {
+    "description": "Appearance settings. Use system font."
+  },
+  "chatFontError": "Choose a valid TTF or OTF file up to 32 MB.",
+  "@chatFontError": {
+    "description": "Shown when importing a chat font fails."
+  },
+  "chatTypeSize": "Chat text size",
+  "@chatTypeSize": {
+    "description": "Appearance settings. Chat text size."
+  },
+  "chatMyMessages": "My messages",
+  "@chatMyMessages": {
+    "description": "Appearance settings. My messages."
+  },
+  "chatAnswers": "Assistant replies",
+  "@chatAnswers": {
+    "description": "Appearance settings. Assistant replies."
+  },
+  "chatComposerSize": "Message input",
+  "@chatComposerSize": {
+    "description": "Appearance settings. Message input."
+  },
+  "chatCodeSize": "Code blocks",
+  "@chatCodeSize": {
+    "description": "Appearance settings. Code blocks."
+  },
+  "chatLeftSpace": "Left margin",
+  "@chatLeftSpace": {
+    "description": "Appearance settings. Left margin."
+  },
+  "chatRightSpace": "Right margin",
+  "@chatRightSpace": {
+    "description": "Appearance settings. Right margin."
+  },
+  "chatResetReading": "Reset text sizes and margins",
+  "@chatResetReading": {
+    "description": "Appearance settings. Reset text sizes and margins."
+  },
+  "themePaletteOceanLabel": "Ocean blue",
+  "@themePaletteOceanLabel": {
+    "description": "Appearance settings. Ocean blue."
+  },
+  "themePaletteJadeLabel": "Jade green",
+  "@themePaletteJadeLabel": {
+    "description": "Appearance settings. Jade green."
+  },
+  "themePaletteBerryLabel": "Berry rose",
+  "@themePaletteBerryLabel": {
+    "description": "Appearance settings. Berry rose."
+  },
+  "themePaletteSandLabel": "Sandstone",
+  "@themePaletteSandLabel": {
+    "description": "Appearance settings. Sandstone."
+  },
   "themePaletteTangerineLabel": "Tangerine",
   "@themePaletteTangerineLabel": {
     "description": "Palette name for Tangerine colors."

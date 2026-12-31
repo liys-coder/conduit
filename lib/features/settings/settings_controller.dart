@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:conduit/features/settings/chat_appearance_sections.dart';
+import 'package:conduit/shared/theme/chat_appearance.dart';
+
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart'
     show authStateManagerProvider;
@@ -14,7 +17,6 @@ import 'package:conduit_core/features/push/models/push_status.dart'
 import 'package:conduit_core/features/push/models/push_target.dart'
     show OpenWebUiPushTarget;
 import 'package:conduit_core/features/push/providers/push_providers.dart';
-import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/demo_mode.dart' show switchDemo;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
@@ -622,6 +624,22 @@ class SettingsController {
                   current.withField(nativeVoiceProviderFieldIds[id]!, value),
                 );
             await _refreshNativeVoiceDetail(NativeSheetRoutes.voiceProvider);
+          }
+        case importChatFont || resetChatFont:
+          await ref
+              .read(chatAppearanceProvider.notifier)
+              .selectFont(reset: event.id == resetChatFont);
+          await _refreshNativeAppearanceDetail();
+        case resetChatMetrics:
+          await ref.read(chatAppearanceProvider.notifier).change(null);
+          await _refreshNativeAppearanceDetail();
+        case final id when id.startsWith('chat-metric-'):
+          final metric = ChatMetric.values.where((m) => m.id == id).firstOrNull;
+          if (metric != null && value is num) {
+            await ref
+                .read(chatAppearanceProvider.notifier)
+                .change(metric, value);
+            await _refreshNativeAppearanceDetail();
           }
         case 'theme-light':
           switch (value) {

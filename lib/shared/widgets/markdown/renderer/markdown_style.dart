@@ -77,6 +77,9 @@ class ConduitMarkdownStyle {
     final textTheme = Theme.of(context).textTheme;
     final dark = theme.isDark;
     final boldText = MediaQuery.boldTextOf(context);
+    final chatBody = context.chatStyle(ChatMetric.answer);
+    final bodyFontSize = chatBody.fontSize ?? 17;
+    final factor = bodyFontSize / 17;
     TextStyle resolveHeadingStyle(
       TextStyle? themedStyle,
       TextStyle fallback, {
@@ -85,19 +88,16 @@ class ConduitMarkdownStyle {
       final style =
           themedStyle?.copyWith(color: color, fontWeight: FontWeight.w600) ??
           fallback.copyWith(color: color);
-      return style.withBoldText(boldText);
+      return style
+          .copyWith(fontSize: (style.fontSize ?? 17) * factor)
+          .withBoldText(boldText);
     }
 
     // Base body style used as the foundation for all text styles. Replies
     // are long-form reading, so prose gets 17/24 leading instead of the 17/22
     // UI body leading; the extra air keeps multi-line paragraphs scannable.
-    final chatBody = AppTypography.chatMessageStyle;
-    final bodyFontSize = chatBody.fontSize ?? 17;
     final bodyStyle = chatBody
-        .copyWith(
-          color: theme.textPrimary,
-          height: readingLineHeight / bodyFontSize,
-        )
+        .copyWith(color: theme.textPrimary, height: readingLineHeight / 17)
         .withBoldText(boldText);
 
     // Monospace base for code elements, in the platform's code typeface.
@@ -116,7 +116,7 @@ class ConduitMarkdownStyle {
     // Tables are dense reference data: subheadline (15/20) keeps 36-40pt
     // rows and fits more columns before scrolling.
     final tableBase = bodyStyle.copyWith(
-      fontSize: tableFontSize,
+      fontSize: tableFontSize * factor,
       height: tableLineHeight / tableFontSize,
     );
 
@@ -168,7 +168,7 @@ class ConduitMarkdownStyle {
       codeBlock: monoBase
           .copyWith(
             color: theme.codeText,
-            fontSize: CodeSyntaxTheme.fontSize,
+            fontSize: context.chatAppearance[ChatMetric.code],
             fontWeight: FontWeight.w400,
             height: CodeSyntaxTheme.lineHeight / CodeSyntaxTheme.fontSize,
           )

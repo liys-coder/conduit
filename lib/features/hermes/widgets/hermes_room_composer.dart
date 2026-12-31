@@ -187,9 +187,9 @@ class _HermesRoomComposerState extends State<HermesRoomComposer> {
                         maxLines: 6,
                         keyboardType: TextInputType.multiline,
                         textCapitalization: TextCapitalization.sentences,
-                        style: AppTypography.chatMessageStyle.copyWith(
-                          color: theme.textPrimary,
-                        ),
+                        style: context
+                            .chatStyle(ChatMetric.composer)
+                            .copyWith(color: theme.textPrimary),
                         padding: EdgeInsets.zero,
                         cupertinoDecoration: const BoxDecoration(),
                         decoration: context.conduitInputStyles

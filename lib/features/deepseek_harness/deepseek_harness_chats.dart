@@ -862,8 +862,10 @@ class _SessionChatState extends State<_SessionChat>
             child: ListView.builder(
               key: PageStorageKey(widget.sessionId),
               controller: _scroll,
-              padding: const EdgeInsets.symmetric(
-                horizontal: Spacing.pagePadding,
+              padding: EdgeInsets.symmetric(
+                horizontal: context.chatAppearance.customInsets
+                    ? 0
+                    : Spacing.pagePadding,
                 vertical: Spacing.sm,
               ),
               itemCount: messages.length + (view?.hasMore == true ? 1 : 0),
@@ -882,9 +884,15 @@ class _SessionChatState extends State<_SessionChat>
                           },
                   );
                 }
-                return _Message(
-                  message: messages[index - (hasEarlier ? 1 : 0)],
-                );
+                final message = messages[index - (hasEarlier ? 1 : 0)];
+                final row = _Message(message: message);
+                return context.chatAppearance.customInsets
+                    ? ChatMessageInsets(
+                        reading: context.chatAppearance,
+                        question: message.role == 'user',
+                        child: row,
+                      )
+                    : row;
               },
             ),
           ),
@@ -922,6 +930,7 @@ class _SessionChatState extends State<_SessionChat>
                       child: AdaptiveTextField(
                         key: const ValueKey('harness-message-field'),
                         controller: _draft,
+                        style: context.chatStyle(ChatMetric.composer),
                         placeholder: l10n.channelMessageHint,
                         minLines: 1,
                         maxLines: 5,
@@ -970,7 +979,7 @@ class _Message extends StatelessWidget {
           ? Align(
               alignment: AlignmentDirectional.centerEnd,
               child: FractionallySizedBox(
-                widthFactor: .88,
+                widthFactor: context.chatAppearance.customQuestion ? 1 : .88,
                 alignment: AlignmentDirectional.centerEnd,
                 child: Align(
                   alignment: AlignmentDirectional.centerEnd,
@@ -986,7 +995,10 @@ class _Message extends StatelessWidget {
                         horizontal: Spacing.md,
                         vertical: Spacing.sm,
                       ),
-                      child: Text(message.text),
+                      child: Text(
+                        message.text,
+                        style: context.chatStyle(ChatMetric.question),
+                      ),
                     ),
                   ),
                 ),
@@ -994,7 +1006,6 @@ class _Message extends StatelessWidget {
             )
           : ConduitMarkdownWidget(
               data: message.text,
-              enableStreamingTextFade: message.streaming,
               heavyBlockPolicy: MarkdownHeavyBlockPolicy.defer,
               onLinkTap: (url, _) => launchExternalLink(url, scope: 'harness'),
               // Harness attachment routes belong to its workspace. Avoid

@@ -153,10 +153,9 @@ class _ExpandedTextEditorSheetState extends State<ExpandedTextEditorSheet> {
                   expands: true,
                   textAlignVertical: TextAlignVertical.top,
                   magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-                  style: AppTypography.chatMessageStyle.copyWith(
-                    color: theme.textPrimary,
-                    height: 1.5,
-                  ),
+                  style: context
+                      .chatStyle(ChatMetric.composer)
+                      .copyWith(color: theme.textPrimary, height: 1.5),
                   decoration: context.conduitInputStyles
                       .borderless(hint: widget.hint ?? l10n.messageHintText)
                       .copyWith(

@@ -23,6 +23,8 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_theme/conduit_theme.dart' show ThemePalette;
 
 import 'app_theme.dart';
+import 'chat_appearance.dart';
+import 'theme_extensions.dart' show ReadingTheme;
 import 'tweakcn_themes.dart';
 
 part 'theme_providers.g.dart';
@@ -80,7 +82,10 @@ class AppLightTheme extends _$AppLightTheme {
   @override
   ThemeData build() {
     final palette = ref.watch(appThemePaletteProvider);
-    return AppTheme.light(palette);
+    return ReadingTheme.apply(
+      AppTheme.light(palette),
+      ref.watch(chatAppearanceProvider),
+    );
   }
 }
 
@@ -89,7 +94,10 @@ class AppDarkTheme extends _$AppDarkTheme {
   @override
   ThemeData build() {
     final palette = ref.watch(appThemePaletteProvider);
-    return AppTheme.dark(palette);
+    return ReadingTheme.apply(
+      AppTheme.dark(palette),
+      ref.watch(chatAppearanceProvider),
+    );
   }
 }
 
@@ -168,4 +176,5 @@ final List<ProviderOrFamily> themePreferenceResetTargets = <ProviderOrFamily>[
   appThemeModeProvider,
   appThemePaletteProvider,
   appLocaleProvider,
+  chatAppearanceProvider,
 ];

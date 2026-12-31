@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart' show ObjectKey;
 
 List<Object?> buildChatTimelineRowRebuildKeys({
   required ChatTimelineRenderModel timeline,
+  Object? reading,
   required List<Object?> layoutRows,
   required bool suppressStreamingHaptics,
 }) => List<Object?>.unmodifiable([
@@ -14,6 +15,7 @@ List<Object?> buildChatTimelineRowRebuildKeys({
   )
     if (timeline.sourceIndexAtRenderIndex(renderIndex) case final sourceIndex?)
       (
+        reading: reading,
         layout: sourceIndex < layoutRows.length
             ? layoutRows[sourceIndex]
             : null,

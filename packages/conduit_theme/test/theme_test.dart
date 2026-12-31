@@ -3,13 +3,17 @@ import 'package:test/test.dart';
 
 void main() {
   group('registry', () {
-    test('ships the five documented palettes in picker order', () {
+    test('ships the documented palettes in picker order', () {
       expect(kConduitPalettes.map((p) => p.id).toList(), <String>[
         'conduit',
         'claude',
         't3_chat',
         'catppuccin',
         'tangerine',
+        'ocean',
+        'jade',
+        'berry',
+        'sand',
       ]);
       expect(kDefaultPalette.id, 'conduit');
     });
@@ -36,6 +40,39 @@ void main() {
         }
         expect(palette.preview, hasLength(3));
         expect(palette.light.radius, greaterThan(0));
+      }
+    });
+
+    test('reading palettes meet 4.5:1 across text and surface pairs', () {
+      for (final id in ['ocean', 'jade', 'berry', 'sand']) {
+        final palette = paletteById(id);
+        for (final v in [palette.light, palette.dark]) {
+          for (final (fg, bg) in [
+            (v.foreground, v.background),
+            (v.cardForeground, v.card),
+            (v.popoverForeground, v.popover),
+            (v.primaryForeground, v.primary),
+            (v.secondaryForeground, v.secondary),
+            (v.mutedForeground, v.muted),
+            (v.accentForeground, v.accent),
+            (v.sidebarForeground, v.sidebarBackground),
+            (v.sidebarAccentForeground, v.sidebarAccent),
+            (v.sidebarPrimaryForeground, v.sidebarPrimary),
+            (v.primary, v.background),
+            (v.primary, v.card),
+            (v.mutedForeground, v.background),
+            (v.successForeground, v.success),
+            (v.warningForeground, v.warning),
+            (v.infoForeground, v.info),
+            (v.destructiveForeground, v.destructive),
+          ]) {
+            expect(
+              contrastRatio(fg, bg),
+              greaterThanOrEqualTo(4.5),
+              reason: id,
+            );
+          }
+        }
       }
     });
 

@@ -6097,6 +6097,8 @@ private final class NativeSheetSliderTableViewCell: UITableViewCell {
 
     private func refreshValueLabel(for item: NativeSheetItem, value: Double) {
         switch item.id {
+        case let id where id.hasPrefix("chat-metric-"):
+            valueLabel.text = String(format: "%.0f", value)
         case "stt-silence-duration":
             valueLabel.text = String(format: "%.1fs", value / 1000)
         default:

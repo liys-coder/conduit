@@ -860,6 +860,22 @@
   "@themePaletteCatppuccinDescription": {
     "description": "Description of the Catppuccin palette."
   },
+  "chatTypeface": "Carattere della chat",
+  "chatFontImport": "Importa carattere (TTF o OTF)",
+  "chatSystemFont": "Usa il carattere di sistema",
+  "chatFontError": "Scegli un file TTF o OTF valido fino a 32 MB.",
+  "chatTypeSize": "Dimensione testo chat",
+  "chatMyMessages": "I miei messaggi",
+  "chatAnswers": "Risposte dell’assistente",
+  "chatComposerSize": "Campo di testo",
+  "chatCodeSize": "Blocchi di codice",
+  "chatLeftSpace": "Margine sinistro",
+  "chatRightSpace": "Margine destro",
+  "chatResetReading": "Ripristina dimensioni e margini",
+  "themePaletteOceanLabel": "Blu oceano",
+  "themePaletteJadeLabel": "Verde giada",
+  "themePaletteBerryLabel": "Lampone",
+  "themePaletteSandLabel": "Arenaria",
   "themePaletteTangerineLabel": "Mandarino",
   "@themePaletteTangerineLabel": {
     "description": "Palette name for Tangerine colors."

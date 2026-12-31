@@ -1473,6 +1473,22 @@
   "@themePaletteCatppuccinDescription": {
     "description": "Description of the Catppuccin palette."
   },
+  "chatTypeface": "Písmo četu",
+  "chatFontImport": "Importovať písmo (TTF alebo OTF)",
+  "chatSystemFont": "Použiť systémové písmo",
+  "chatFontError": "Vyberte platný súbor TTF alebo OTF do 32 MB.",
+  "chatTypeSize": "Veľkosť písma v čete",
+  "chatMyMessages": "Moje správy",
+  "chatAnswers": "Odpovede asistenta",
+  "chatComposerSize": "Vstupné pole",
+  "chatCodeSize": "Bloky kódu",
+  "chatLeftSpace": "Ľavý okraj",
+  "chatRightSpace": "Pravý okraj",
+  "chatResetReading": "Obnoviť veľkosti a okraje",
+  "themePaletteOceanLabel": "Oceánska modrá",
+  "themePaletteJadeLabel": "Nefritová zelená",
+  "themePaletteBerryLabel": "Malinová",
+  "themePaletteSandLabel": "Pieskovec",
   "themePaletteTangerineLabel": "Mandarínková",
   "@themePaletteTangerineLabel": {
     "description": "Palette name for Tangerine colors."

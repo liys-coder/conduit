@@ -277,11 +277,12 @@ class ModernChatInput extends ConsumerStatefulWidget {
 
 // (Removed legacy _MicButton; inline mic logic now lives in primary button)
 
-TextStyle _composerInputTextStyle(bool isRecording) =>
-    AppTypography.chatMessageStyle.copyWith(
-      fontWeight: isRecording ? FontWeight.w500 : FontWeight.w400,
-      fontStyle: isRecording ? FontStyle.italic : FontStyle.normal,
-    );
+TextStyle _composerInputTextStyle(bool isRecording, [BuildContext? context]) =>
+    (context?.chatStyle(ChatMetric.composer) ?? AppTypography.chatMessageStyle)
+        .copyWith(
+          fontWeight: isRecording ? FontWeight.w500 : FontWeight.w400,
+          fontStyle: isRecording ? FontStyle.italic : FontStyle.normal,
+        );
 
 const double _maxCompactComposerControlScale = 1.25;
 const double _cupertinoComposerOverflowIconExtent = IconSize.large;
@@ -1843,7 +1844,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final direction = Directionality.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
     final locale = Localizations.maybeLocaleOf(context);
-    final style = _composerInputTextStyle(_isRecording);
+    final style = _composerInputTextStyle(_isRecording, context);
     return (
       direction: direction,
       textScaler: textScaler,
@@ -5010,6 +5011,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
               final TextStyle baseChatStyle = _composerInputTextStyle(
                 _isRecording,
+                context,
               );
               final inputPlaceholder = _isTranscribing
                   ? AppLocalizations.of(context)!.transcribingAudio

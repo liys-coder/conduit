@@ -154,6 +154,10 @@ themePaletteClaudeLabel
 themePaletteT3ChatLabel
 themePaletteCatppuccinLabel
 themePaletteTangerineLabel
+themePaletteOceanLabel
+themePaletteJadeLabel
+themePaletteBerryLabel
+themePaletteSandLabel
 themePaletteDeviceLabel
 citationBackground
 citationBackgroundDescription

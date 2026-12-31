@@ -231,6 +231,10 @@ SettingsPage _appearance(
     'themePaletteClaudeLabel': s.themePaletteClaudeLabel,
     'themePaletteT3ChatLabel': s.themePaletteT3ChatLabel,
     'themePaletteCatppuccinLabel': s.themePaletteCatppuccinLabel,
+    'themePaletteOceanLabel': s.themePaletteOceanLabel,
+    'themePaletteJadeLabel': s.themePaletteJadeLabel,
+    'themePaletteBerryLabel': s.themePaletteBerryLabel,
+    'themePaletteSandLabel': s.themePaletteSandLabel,
     'themePaletteTangerineLabel': s.themePaletteTangerineLabel,
     'themePaletteDeviceLabel': s.themePaletteDeviceLabel,
   };

@@ -6,7 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
 import 'package:conduit_core/models/chat_message.dart';
-import 'package:conduit_core/features/chat/views/chat_status_display.dart';
+import 'direct_stream_progress.dart' show directProgressStatus;
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/services/answer_tail_cursor.dart';
@@ -1185,23 +1185,8 @@ final class DirectStreamingAccumulator {
     switch (event) {
       case DirectProgressUpdate():
         finishProgress();
-        final action = switch (event.phase) {
-          DirectProgressPhase.modelLoad => 'model_load',
-          DirectProgressPhase.promptProcessing => 'prompt_processing',
-        };
-        final fraction = event.fraction;
-        final percent = fraction != null && fraction.isFinite
-            ? (fraction.clamp(0, 1) * 100).round()
-            : null;
-        final label = resolveStatusDescription(
-          ChatStatusUpdate(action: action),
-        );
         _progress.remove(event.phase);
-        _progress[event.phase] = ChatStatusUpdate(
-          action: action,
-          description: percent == null ? label : '$label · $percent%',
-          done: event.done,
-        );
+        _progress[event.phase] = directProgressStatus(event);
         return true;
       case DirectContentDelta():
         if (event.content.isNotEmpty) finishProgress();

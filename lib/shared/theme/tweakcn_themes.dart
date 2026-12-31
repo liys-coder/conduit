@@ -217,8 +217,13 @@ String Function(AppLocalizations) _labelFor(String key) {
     'themePaletteT3ChatDescription' => (l10n) =>
       l10n.themePaletteT3ChatDescription,
     'themePaletteCatppuccinLabel' => (l10n) => l10n.themePaletteCatppuccinLabel,
-    'themePaletteCatppuccinDescription' => (l10n) =>
-      l10n.themePaletteCatppuccinDescription,
+    'themePaletteCatppuccinDescription' => (
+      l10n,
+    ) => l10n.themePaletteCatppuccinDescription,
+    'themePaletteOceanLabel' => (l10n) => l10n.themePaletteOceanLabel,
+    'themePaletteJadeLabel' => (l10n) => l10n.themePaletteJadeLabel,
+    'themePaletteBerryLabel' => (l10n) => l10n.themePaletteBerryLabel,
+    'themePaletteSandLabel' => (l10n) => l10n.themePaletteSandLabel,
     'themePaletteTangerineLabel' => (l10n) => l10n.themePaletteTangerineLabel,
     'themePaletteTangerineDescription' => (l10n) =>
       l10n.themePaletteTangerineDescription,
@@ -247,6 +252,10 @@ class TweakcnThemes {
     t3Chat,
     catppuccin,
     tangerine,
+    _byId('ocean'),
+    _byId('jade'),
+    _byId('berry'),
+    _byId('sand'),
   ];
 
   static TweakcnThemeDefinition byId(String? id) {

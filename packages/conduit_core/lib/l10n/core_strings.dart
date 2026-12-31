@@ -714,6 +714,26 @@ abstract base class CoreStrings {
   /// Palette name for Tangerine colors.
   String get themePaletteTangerineLabel;
 
+  /// Ocean blue
+  ///
+  /// Appearance settings. Ocean blue.
+  String get themePaletteOceanLabel;
+
+  /// Jade green
+  ///
+  /// Appearance settings. Jade green.
+  String get themePaletteJadeLabel;
+
+  /// Berry rose
+  ///
+  /// Appearance settings. Berry rose.
+  String get themePaletteBerryLabel;
+
+  /// Sandstone
+  ///
+  /// Appearance settings. Sandstone.
+  String get themePaletteSandLabel;
+
   /// Device Colors
   ///
   /// Palette name for the colors Android makes from the wallpaper or theme.
@@ -1900,6 +1920,18 @@ final class _CoreStringsEn extends CoreStrings {
   String get themePaletteTangerineLabel => 'Tangerine';
 
   @override
+  String get themePaletteOceanLabel => 'Ocean blue';
+
+  @override
+  String get themePaletteJadeLabel => 'Jade green';
+
+  @override
+  String get themePaletteBerryLabel => 'Berry rose';
+
+  @override
+  String get themePaletteSandLabel => 'Sandstone';
+
+  @override
   String get themePaletteDeviceLabel => 'Device Colors';
 
   @override
@@ -2775,6 +2807,18 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get themePaletteTangerineLabel => 'Mandarinková';
+
+  @override
+  String get themePaletteOceanLabel => 'Oceánská modř';
+
+  @override
+  String get themePaletteJadeLabel => 'Nefritová zeleň';
+
+  @override
+  String get themePaletteBerryLabel => 'Malinová';
+
+  @override
+  String get themePaletteSandLabel => 'Pískovec';
 
   @override
   String get themePaletteDeviceLabel => 'Barvy zařízení';
@@ -3654,6 +3698,18 @@ final class _CoreStringsDe extends CoreStrings {
   String get themePaletteTangerineLabel => 'Mandarine';
 
   @override
+  String get themePaletteOceanLabel => 'Ozeanblau';
+
+  @override
+  String get themePaletteJadeLabel => 'Jadegrün';
+
+  @override
+  String get themePaletteBerryLabel => 'Beerenrot';
+
+  @override
+  String get themePaletteSandLabel => 'Sandstein';
+
+  @override
   String get themePaletteDeviceLabel => 'Gerätefarben';
 
   @override
@@ -4529,6 +4585,18 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get themePaletteTangerineLabel => 'Mandarina';
+
+  @override
+  String get themePaletteOceanLabel => 'Azul océano';
+
+  @override
+  String get themePaletteJadeLabel => 'Verde jade';
+
+  @override
+  String get themePaletteBerryLabel => 'Frambuesa';
+
+  @override
+  String get themePaletteSandLabel => 'Arenisca';
 
   @override
   String get themePaletteDeviceLabel => 'Colores del dispositivo';
@@ -5408,6 +5476,18 @@ final class _CoreStringsFr extends CoreStrings {
   String get themePaletteTangerineLabel => 'Mandarine';
 
   @override
+  String get themePaletteOceanLabel => 'Bleu océan';
+
+  @override
+  String get themePaletteJadeLabel => 'Vert jade';
+
+  @override
+  String get themePaletteBerryLabel => 'Framboise';
+
+  @override
+  String get themePaletteSandLabel => 'Grès';
+
+  @override
   String get themePaletteDeviceLabel => 'Couleurs de l’appareil';
 
   @override
@@ -6283,6 +6363,18 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get themePaletteTangerineLabel => 'Mandarino';
+
+  @override
+  String get themePaletteOceanLabel => 'Blu oceano';
+
+  @override
+  String get themePaletteJadeLabel => 'Verde giada';
+
+  @override
+  String get themePaletteBerryLabel => 'Lampone';
+
+  @override
+  String get themePaletteSandLabel => 'Arenaria';
 
   @override
   String get themePaletteDeviceLabel => 'Colori del dispositivo';
@@ -7162,6 +7254,18 @@ final class _CoreStringsJa extends CoreStrings {
   String get themePaletteTangerineLabel => 'タンジェリン';
 
   @override
+  String get themePaletteOceanLabel => 'オーシャンブルー';
+
+  @override
+  String get themePaletteJadeLabel => '翡翠色';
+
+  @override
+  String get themePaletteBerryLabel => 'ベリーローズ';
+
+  @override
+  String get themePaletteSandLabel => 'サンドストーン';
+
+  @override
   String get themePaletteDeviceLabel => 'デバイスの色';
 
   @override
@@ -8037,6 +8141,18 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get themePaletteTangerineLabel => '탠저린';
+
+  @override
+  String get themePaletteOceanLabel => '오션 블루';
+
+  @override
+  String get themePaletteJadeLabel => '제이드 그린';
+
+  @override
+  String get themePaletteBerryLabel => '베리 로즈';
+
+  @override
+  String get themePaletteSandLabel => '샌드스톤';
 
   @override
   String get themePaletteDeviceLabel => '기기 색상';
@@ -8916,6 +9032,18 @@ final class _CoreStringsNl extends CoreStrings {
   String get themePaletteTangerineLabel => 'Mandarijn';
 
   @override
+  String get themePaletteOceanLabel => 'Oceaanblauw';
+
+  @override
+  String get themePaletteJadeLabel => 'Jadegroen';
+
+  @override
+  String get themePaletteBerryLabel => 'Framboos';
+
+  @override
+  String get themePaletteSandLabel => 'Zandsteen';
+
+  @override
   String get themePaletteDeviceLabel => 'Apparaatkleuren';
 
   @override
@@ -9791,6 +9919,18 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get themePaletteTangerineLabel => 'Mandarynka';
+
+  @override
+  String get themePaletteOceanLabel => 'Błękit oceanu';
+
+  @override
+  String get themePaletteJadeLabel => 'Jadeit';
+
+  @override
+  String get themePaletteBerryLabel => 'Malina';
+
+  @override
+  String get themePaletteSandLabel => 'Piaskowiec';
 
   @override
   String get themePaletteDeviceLabel => 'Kolory urządzenia';
@@ -10670,6 +10810,18 @@ final class _CoreStringsRu extends CoreStrings {
   String get themePaletteTangerineLabel => 'Мандариновая';
 
   @override
+  String get themePaletteOceanLabel => 'Океан';
+
+  @override
+  String get themePaletteJadeLabel => 'Нефрит';
+
+  @override
+  String get themePaletteBerryLabel => 'Малина';
+
+  @override
+  String get themePaletteSandLabel => 'Песчаник';
+
+  @override
   String get themePaletteDeviceLabel => 'Цвета устройства';
 
   @override
@@ -11545,6 +11697,18 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get themePaletteTangerineLabel => 'Mandarínková';
+
+  @override
+  String get themePaletteOceanLabel => 'Oceánska modrá';
+
+  @override
+  String get themePaletteJadeLabel => 'Nefritová zelená';
+
+  @override
+  String get themePaletteBerryLabel => 'Malinová';
+
+  @override
+  String get themePaletteSandLabel => 'Pieskovec';
 
   @override
   String get themePaletteDeviceLabel => 'Farby zariadenia';
@@ -12424,6 +12588,18 @@ final class _CoreStringsZh extends CoreStrings {
   String get themePaletteTangerineLabel => '橘色';
 
   @override
+  String get themePaletteOceanLabel => '深海蓝';
+
+  @override
+  String get themePaletteJadeLabel => '翡翠绿';
+
+  @override
+  String get themePaletteBerryLabel => '莓果红';
+
+  @override
+  String get themePaletteSandLabel => '暖砂岩';
+
+  @override
   String get themePaletteDeviceLabel => '设备颜色';
 
   @override
@@ -13299,6 +13475,18 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get themePaletteTangerineLabel => '橘色';
+
+  @override
+  String get themePaletteOceanLabel => '深海藍';
+
+  @override
+  String get themePaletteJadeLabel => '翡翠綠';
+
+  @override
+  String get themePaletteBerryLabel => '莓果紅';
+
+  @override
+  String get themePaletteSandLabel => '暖砂岩';
 
   @override
   String get themePaletteDeviceLabel => '裝置顏色';

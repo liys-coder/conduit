@@ -284,6 +284,7 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView> {
   ImageBuilder? _renderedImageBuilder;
   String? _renderedStateScopeId;
   Widget? _cachedView;
+  ChatAppearance? _renderedReading;
 
   @override
   void initState() {
@@ -336,12 +337,14 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView> {
       final textTheme = Theme.of(context).textTheme;
       final textScaler = MediaQuery.textScalerOf(context);
       final boldText = MediaQuery.boldTextOf(context);
-      if (!_canReuseBaseRender(
-        themeKey: themeKey,
-        textTheme: textTheme,
-        textScaler: textScaler,
-        boldText: boldText,
-      )) {
+      if (!identical(_renderedReading, context.chatAppearance) ||
+          !_canReuseBaseRender(
+            themeKey: themeKey,
+            textTheme: textTheme,
+            textScaler: textScaler,
+            boldText: boldText,
+          )) {
+        _renderedReading = context.chatAppearance;
         final style = ConduitMarkdownStyle.fromTheme(context);
         _rebuildBaseRender(
           style,

@@ -1095,10 +1095,10 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     // Prefer input/textPrimary colors during inline editing to avoid low contrast
     final inlineEditTextColor = theme.textPrimary;
     final inlineEditFill = theme.surfaceContainer.withValues(alpha: 0.92);
-    final bubbleMaxWidth = math.min(
-      MediaQuery.sizeOf(context).width * 0.78,
-      640.0,
-    );
+    final customWidth = context.chatAppearance.customQuestion;
+    final bubbleMaxWidth = customWidth
+        ? double.infinity
+        : math.min(MediaQuery.sizeOf(context).width * 0.78, 640.0);
     // Tail-less, borderless fill: the neutral tone alone separates the turn.
     const bubbleBorderRadius = BorderRadius.all(
       Radius.circular(AppBorderRadius.chatBubble),
@@ -1125,7 +1125,10 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
 
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.only(bottom: Spacing.lg, left: Spacing.xxl),
+      margin: EdgeInsets.only(
+        bottom: Spacing.lg,
+        left: customWidth ? 0 : Spacing.xxl,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -1204,7 +1207,8 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
                                       child: AdaptiveTextField(
                                         controller: _editController,
                                         maxLines: null,
-                                        style: AppTypography.chatMessageStyle
+                                        style: context
+                                            .chatStyle(ChatMetric.question)
                                             .copyWith(
                                               color: inlineEditTextColor,
                                             ),
@@ -1227,7 +1231,8 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
                                 messageId: widget.message.id?.toString() ?? '',
                                 child: DirectedPlainText(
                                   shownQuestionText(widget.message.content),
-                                  style: AppTypography.chatMessageStyle
+                                  style: context
+                                      .chatStyle(ChatMetric.question)
                                       .copyWith(
                                         color: theme.chatBubbleUserText,
                                       ),

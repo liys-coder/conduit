@@ -659,6 +659,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   _ChatListStableLayoutMetadata? _rowBuilderLayout;
   bool _rowBuilderSuppressHaptics = false;
   ChatTimelineRowBuilder? _rowBuilderMemo;
+  ChatAppearance? _lastReading;
   List<Object?> _rowRebuildKeysMemo = const <Object?>[];
   String? _cachedGreetingName;
   // Whose name [_cachedGreetingName] is: it never greets another account.
@@ -3818,7 +3819,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
 
     final messageIds = timeline.messageIds;
+    final reading = context.chatAppearance;
     final rowBuilder = _resolveTimelineRowBuilder(
+      reading: reading,
       timeline: timeline,
       layoutMetadata: layoutMetadata,
       suppressStreamingHaptics: suppressAssistantStreamingHaptics,
@@ -3859,6 +3862,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         message.codeExecutions.length,
         message.sources.length,
         message.versions.length,
+        reading,
         layoutRow(message.id)?.isArchivedVariant,
         layoutRow(message.id)?.timeLine == null,
         boldText,
@@ -3922,16 +3926,23 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   ),
                 );
                 if (latestMessage == null) return const SizedBox.shrink();
-                return StreamingTurnFooter(
+                final footer = StreamingTurnFooter(
                   message: latestMessage,
                   suppressStreamingHaptics: suppressAssistantStreamingHaptics,
                 );
+                return reading.customInsets
+                    ? ChatMessageInsets(
+                        reading: reading,
+                        question: false,
+                        child: footer,
+                      )
+                    : footer;
               },
             ),
       topContentInset: topPadding,
       bottomPadding: bottomPadding,
       dockedHeight: _dockedHeight,
-      horizontalPadding: Spacing.inputPadding,
+      horizontalPadding: reading.customInsets ? 0 : Spacing.inputPadding,
       cacheExtent: _chatMessageScrollCachePixels,
       physics: platformAlwaysScrollablePhysics(context),
       maintainVisibleAnchor: _turns.staysPut(_timelineScrollMode),
@@ -4051,12 +4062,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// Consumers, so the closure only needs to change when the timeline
   /// structure or stable layout metadata does.
   ChatTimelineRowBuilder _resolveTimelineRowBuilder({
+    required ChatAppearance reading,
     required ChatTimelineRenderModel timeline,
     required _ChatListStableLayoutMetadata layoutMetadata,
     required bool suppressStreamingHaptics,
   }) {
     final memo = _rowBuilderMemo;
     if (memo != null &&
+        identical(_lastReading, reading) &&
         identical(_rowBuilderTimeline, timeline) &&
         identical(_rowBuilderLayout, layoutMetadata) &&
         _rowBuilderSuppressHaptics == suppressStreamingHaptics) {
@@ -4109,15 +4122,24 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           : null;
       return ChatTimelineRow(
         lead: time == null ? null : TranscriptTimeLine(time),
-        child: contentOf(renderIndex),
+        child: reading.customInsets
+            ? ChatMessageInsets(
+                reading: reading,
+                question:
+                    timeline.messageAtListIndex(renderIndex)?.role == 'user',
+                child: contentOf(renderIndex),
+              )
+            : contentOf(renderIndex),
       );
     }
 
+    _lastReading = reading;
     _rowBuilderTimeline = timeline;
     _rowBuilderLayout = layoutMetadata;
     _rowBuilderSuppressHaptics = suppressStreamingHaptics;
     _rowRebuildKeysMemo = buildChatTimelineRowRebuildKeys(
       timeline: timeline,
+      reading: reading,
       layoutRows: layoutMetadata.rows,
       suppressStreamingHaptics: suppressStreamingHaptics,
     );

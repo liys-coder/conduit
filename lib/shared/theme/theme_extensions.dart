@@ -3,9 +3,15 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'chat_appearance.dart';
 import 'tweakcn_themes.dart';
 import 'color_tokens.dart';
+
+export 'chat_appearance.dart'
+    show ChatMetric, ChatAppearance, ChatMessageInsets;
 export 'accent_colors.dart';
+
+part 'reading_theme.dart';
 
 /// Orders a palette's page and card colors for grouped settings surfaces: the darker
 /// (tinted) color becomes the page and the lighter one the cards.
@@ -196,6 +202,7 @@ class ConduitThemeExtension extends ThemeExtension<ConduitThemeExtension> {
   Color get codeAccent => tokens.codeAccent;
 
   Color get textPrimary => tokens.neutralOnSurface;
+
   /// Subtitles, captions and metadata: clearly below [textPrimary].
   Color get textSecondary => tokens.textSecondaryTone;
 
@@ -301,99 +308,6 @@ class ConduitThemeExtension extends ThemeExtension<ConduitThemeExtension> {
     final lighter = math.max(luminanceA, luminanceB);
     final darker = math.min(luminanceA, luminanceB);
     return (lighter + 0.05) / (darker + 0.05);
-  }
-}
-
-/// Extension method to easily access Conduit theme from BuildContext
-extension ConduitThemeContext on BuildContext {
-  ConduitThemeExtension get conduitTheme {
-    final theme = Theme.of(this);
-    final extension = theme.extension<ConduitThemeExtension>();
-    if (extension != null) return extension;
-    final palette =
-        theme.extension<AppPaletteThemeExtension>()?.palette ??
-        TweakcnThemes.t3Chat;
-    final TweakcnThemeVariant variant = palette.variantFor(theme.brightness);
-    final tokens = theme.brightness == Brightness.dark
-        ? AppColorTokens.dark(theme: palette)
-        : AppColorTokens.light(theme: palette);
-    final SurfaceThemeExtension surfaces =
-        theme.extension<SurfaceThemeExtension>() ??
-        SurfaceThemeExtension.fromVariant(variant);
-    final ShadowThemeExtension shadows =
-        theme.extension<ShadowThemeExtension>() ??
-        ShadowThemeExtension.standard();
-    final ShapeThemeExtension shapes =
-        theme.extension<ShapeThemeExtension>() ??
-        ShapeThemeExtension.fromVariant(variant);
-    return ConduitThemeExtension.create(
-      theme: palette,
-      tokens: tokens,
-      brightness: theme.brightness,
-      surfaces: surfaces,
-      shadows: shadows,
-      shapes: shapes,
-    );
-  }
-}
-
-/// Platform convention used by adaptive controls and navigation chrome.
-extension ConduitPlatformContext on BuildContext {
-  bool get usesCupertinoChrome => switch (Theme.of(this).platform) {
-    TargetPlatform.iOS || TargetPlatform.macOS => true,
-    _ => false,
-  };
-}
-
-/// Motion preferences shared by interactive and continuously updating UI.
-///
-/// MediaQuery is authoritative when a subtree overrides the platform setting
-/// (including widget tests). The platform value keeps the fallback correct for
-/// contexts mounted without a MediaQuery ancestor.
-extension ConduitMotionContext on BuildContext {
-  bool get reduceMotion {
-    final accessibilityFeatures =
-        WidgetsBinding.instance.platformDispatcher.accessibilityFeatures;
-    return (MediaQuery.maybeDisableAnimationsOf(this) ??
-            accessibilityFeatures.disableAnimations) ||
-        accessibilityFeatures.reduceMotion;
-  }
-
-  Duration motionDuration(Duration duration) =>
-      reduceMotion ? Duration.zero : duration;
-}
-
-extension ConduitColorTokensContext on BuildContext {
-  AppColorTokens get colorTokens {
-    final theme = Theme.of(this);
-    final tokens = theme.extension<AppColorTokens>();
-    if (tokens != null) return tokens;
-    final palette =
-        theme.extension<AppPaletteThemeExtension>()?.palette ??
-        TweakcnThemes.t3Chat;
-    return theme.brightness == Brightness.dark
-        ? AppColorTokens.dark(theme: palette)
-        : AppColorTokens.light(theme: palette);
-  }
-}
-
-extension ConduitPaletteContext on BuildContext {
-  TweakcnThemeDefinition get conduitPalette {
-    return Theme.of(this).extension<AppPaletteThemeExtension>()?.palette ??
-        TweakcnThemes.t3Chat;
-  }
-}
-
-extension SidebarThemeContext on BuildContext {
-  SidebarThemeExtension get sidebarTheme {
-    final theme = Theme.of(this);
-    final extension = theme.extension<SidebarThemeExtension>();
-    if (extension != null) return extension;
-    final palette =
-        theme.extension<AppPaletteThemeExtension>()?.palette ??
-        TweakcnThemes.t3Chat;
-    final TweakcnThemeVariant variant = palette.variantFor(theme.brightness);
-    return SidebarThemeExtension.fromVariant(variant);
   }
 }
 

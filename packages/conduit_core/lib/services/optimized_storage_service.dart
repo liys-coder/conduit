@@ -5865,8 +5865,7 @@ class OptimizedStorageService {
         ),
       );
       await attempt(() async {
-        // A restart while preferences are clearing must not expose a grant
-        // whose durable sign-out fence was stored in those preferences.
+        // Delete the grant before clearing its durable sign-out fence.
         await _secureCredentialStorage.deleteDeepSeekHarnessConnection();
         await PreferencesStore.clear(
           preserve: {
@@ -5882,8 +5881,7 @@ class OptimizedStorageService {
       await attempt(() async {
         boxes = await _resolveBoxes();
       });
-      final resolvedBoxes = boxes;
-      if (resolvedBoxes != null) {
+      if (boxes case final resolvedBoxes?) {
         await attempt(resolvedBoxes.caches.clear);
         await attempt(resolvedBoxes.attachmentQueue.clear);
         await attempt(() async {
