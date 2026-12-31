@@ -23,6 +23,7 @@ void _resetProvidersAfterFullAppDataClear(Ref ref) {
   }
   ref.invalidate(preferredBackendProvider);
 
+  ref.invalidate(deepSeekHarnessConnectionProvider);
   ref.invalidate(directConnectionProfilesProvider);
   ref.invalidate(directMcpServerStoreProvider);
   ref.invalidate(directMcpServersProvider);
@@ -150,6 +151,8 @@ final class SignOutCoordinator {
       directRuns.resumeAdmissionAfterAppDataClearAbort();
       PreferencesStore.resumeWritesAfterAppDataClear();
       SecureCredentialStorage.resumeDirectIdentityWritesAfterAppDataClear();
+      SecureCredentialStorage.resumeHarnessWritesAfterAppDataClear();
+      _ref.invalidate(deepSeekHarnessConnectionProvider);
     }
 
     Future<void> prepareForClear() async {
@@ -158,6 +161,7 @@ final class SignOutCoordinator {
         await Future.wait<void>([
           PreferencesStore.blockWritesForAppDataClear(),
           SecureCredentialStorage.blockDirectIdentityWritesForAppDataClear(),
+          SecureCredentialStorage.blockHarnessWritesForAppDataClear(),
           directProfiles.blockMutationsForAppDataClear(),
           directMcpServers.blockMutationsForAppDataClear(),
           hermesConfig.blockMutationsForAppDataClear(),
@@ -262,6 +266,7 @@ final class SignOutCoordinator {
       }
       PreferencesStore.resumeWritesAfterAppDataClear();
       SecureCredentialStorage.resumeDirectIdentityWritesAfterAppDataClear();
+      SecureCredentialStorage.resumeHarnessWritesAfterAppDataClear();
       // Their database first: what is read again below would open it.
       _ref.invalidate(appDatabaseProvider);
       _resetProvidersAfterFullAppDataClear(_ref);
@@ -356,6 +361,7 @@ final class SignOutCoordinator {
       if (filesGo == null) {
         PreferencesStore.resumeWritesAfterAppDataClear();
         SecureCredentialStorage.resumeDirectIdentityWritesAfterAppDataClear();
+        SecureCredentialStorage.resumeHarnessWritesAfterAppDataClear();
         if (outcome == null) {
           resumeGlobalAdmission();
           directProfiles.resumeMutationsAfterAppDataClearAbort();
