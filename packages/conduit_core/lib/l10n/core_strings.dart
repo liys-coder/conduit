@@ -714,25 +714,25 @@ abstract base class CoreStrings {
   /// Palette name for Tangerine colors.
   String get themePaletteTangerineLabel;
 
-  /// Ocean blue
+  /// GitHub
   ///
-  /// Appearance settings. Ocean blue.
-  String get themePaletteOceanLabel;
+  /// Name of the GitHub inspired reading palette.
+  String get themePaletteGitHubLabel;
 
-  /// Jade green
+  /// Solarized
   ///
-  /// Appearance settings. Jade green.
-  String get themePaletteJadeLabel;
+  /// Name of the Solarized inspired reading palette.
+  String get themePaletteSolarizedLabel;
 
-  /// Berry rose
+  /// Nord
   ///
-  /// Appearance settings. Berry rose.
-  String get themePaletteBerryLabel;
+  /// Name of the Nord inspired reading palette.
+  String get themePaletteNordLabel;
 
-  /// Sandstone
+  /// Gruvbox
   ///
-  /// Appearance settings. Sandstone.
-  String get themePaletteSandLabel;
+  /// Name of the Gruvbox inspired reading palette.
+  String get themePaletteGruvboxLabel;
 
   /// Device Colors
   ///
@@ -1920,16 +1920,16 @@ final class _CoreStringsEn extends CoreStrings {
   String get themePaletteTangerineLabel => 'Tangerine';
 
   @override
-  String get themePaletteOceanLabel => 'Ocean blue';
+  String get themePaletteGitHubLabel => 'GitHub';
 
   @override
-  String get themePaletteJadeLabel => 'Jade green';
+  String get themePaletteSolarizedLabel => 'Solarized';
 
   @override
-  String get themePaletteBerryLabel => 'Berry rose';
+  String get themePaletteNordLabel => 'Nord';
 
   @override
-  String get themePaletteSandLabel => 'Sandstone';
+  String get themePaletteGruvboxLabel => 'Gruvbox';
 
   @override
   String get themePaletteDeviceLabel => 'Device Colors';
@@ -2809,16 +2809,16 @@ final class _CoreStringsCs extends CoreStrings {
   String get themePaletteTangerineLabel => 'Mandarinková';
 
   @override
-  String get themePaletteOceanLabel => 'Oceánská modř';
+  String get themePaletteGitHubLabel => 'GitHub';
 
   @override
-  String get themePaletteJadeLabel => 'Nefritová zeleň';
+  String get themePaletteSolarizedLabel => 'Solarized';
 
   @override
-  String get themePaletteBerryLabel => 'Malinová';
+  String get themePaletteNordLabel => 'Nord';
 
   @override
-  String get themePaletteSandLabel => 'Pískovec';
+  String get themePaletteGruvboxLabel => 'Gruvbox';
 
   @override
   String get themePaletteDeviceLabel => 'Barvy zařízení';
@@ -3698,16 +3698,16 @@ final class _CoreStringsDe extends CoreStrings {
   String get themePaletteTangerineLabel => 'Mandarine';
 
   @override
-  String get themePaletteOceanLabel => 'Ozeanblau';
+  String get themePaletteGitHubLabel => 'GitHub';
 
   @override
-  String get themePaletteJadeLabel => 'Jadegrün';
+  String get themePaletteSolarizedLabel => 'Solarized';
 
   @override
-  String get themePaletteBerryLabel => 'Beerenrot';
+  String get themePaletteNordLabel => 'Nord';
 
   @override
-  String get themePaletteSandLabel => 'Sandstein';
+  String get themePaletteGruvboxLabel => 'Gruvbox';
 
   @override
   String get themePaletteDeviceLabel => 'Gerätefarben';
@@ -4587,16 +4587,16 @@ final class _CoreStringsEs extends CoreStrings {
   String get themePaletteTangerineLabel => 'Mandarina';
 
   @override
-  String get themePaletteOceanLabel => 'Azul océano';
+  String get themePaletteGitHubLabel => 'GitHub';
 
   @override
-  String get themePaletteJadeLabel => 'Verde jade';
+  String get themePaletteSolarizedLabel => 'Solarized';
 
   @override
-  String get themePaletteBerryLabel => 'Frambuesa';
+  String get themePaletteNordLabel => 'Nord';
 
   @override
-  String get themePaletteSandLabel => 'Arenisca';
+  String get themePaletteGruvboxLabel => 'Gruvbox';
 
   @override
   String get themePaletteDeviceLabel => 'Colores del dispositivo';
@@ -5476,16 +5476,16 @@ final class _CoreStringsFr extends CoreStrings {
   String get themePaletteTangerineLabel => 'Mandarine';
 
   @override
-  String get themePaletteOceanLabel => 'Bleu océan';
+  String get themePaletteGitHubLabel => 'GitHub';
 
   @override
-  String get themePaletteJadeLabel => 'Vert jade';
+  String get themePaletteSolarizedLabel => 'Solarized';
 
   @override
-  String get themePaletteBerryLabel => 'Framboise';
+  String get themePaletteNordLabel => 'Nord';
 
   @override
-  String get themePaletteSandLabel => 'Grès';
+  String get themePaletteGruvboxLabel => 'Gruvbox';
 
   @override
   String get themePaletteDeviceLabel => 'Couleurs de l’appareil';
@@ -6365,16 +6365,16 @@ final class _CoreStringsIt extends CoreStrings {
   String get themePaletteTangerineLabel => 'Mandarino';
 
   @override
-  String get themePaletteOceanLabel => 'Blu oceano';
+  String get themePaletteGitHubLabel => 'GitHub';
 
   @override
-  String get themePaletteJadeLabel => 'Verde giada';
+  String get themePaletteSolarizedLabel => 'Solarized';
 
   @override
-  String get themePaletteBerryLabel => 'Lampone';
+  String get themePaletteNordLabel => 'Nord';
 
   @override
-  String get themePaletteSandLabel => 'Arenaria';
+  String get themePaletteGruvboxLabel => 'Gruvbox';
 
   @override
   String get themePaletteDeviceLabel => 'Colori del dispositivo';
@@ -7254,16 +7254,16 @@ final class _CoreStringsJa extends CoreStrings {
   String get themePaletteTangerineLabel => 'タンジェリン';
 
   @override
-  String get themePaletteOceanLabel => 'オーシャンブルー';
+  String get themePaletteGitHubLabel => 'GitHub';
 
   @override
-  String get themePaletteJadeLabel => '翡翠色';
+  String get themePaletteSolarizedLabel => 'Solarized';
 
   @override
-  String get themePaletteBerryLabel => 'ベリーローズ';
+  String get themePaletteNordLabel => 'Nord';
 
   @override
-  String get themePaletteSandLabel => 'サンドストーン';
+  String get themePaletteGruvboxLabel => 'Gruvbox';
 
   @override
   String get themePaletteDeviceLabel => 'デバイスの色';
@@ -8143,16 +8143,16 @@ final class _CoreStringsKo extends CoreStrings {
   String get themePaletteTangerineLabel => '탠저린';
 
   @override
-  String get themePaletteOceanLabel => '오션 블루';
+  String get themePaletteGitHubLabel => 'GitHub';
 
   @override
-  String get themePaletteJadeLabel => '제이드 그린';
+  String get themePaletteSolarizedLabel => 'Solarized';
 
   @override
-  String get themePaletteBerryLabel => '베리 로즈';
+  String get themePaletteNordLabel => 'Nord';
 
   @override
-  String get themePaletteSandLabel => '샌드스톤';
+  String get themePaletteGruvboxLabel => 'Gruvbox';
 
   @override
   String get themePaletteDeviceLabel => '기기 색상';
@@ -9032,16 +9032,16 @@ final class _CoreStringsNl extends CoreStrings {
   String get themePaletteTangerineLabel => 'Mandarijn';
 
   @override
-  String get themePaletteOceanLabel => 'Oceaanblauw';
+  String get themePaletteGitHubLabel => 'GitHub';
 
   @override
-  String get themePaletteJadeLabel => 'Jadegroen';
+  String get themePaletteSolarizedLabel => 'Solarized';
 
   @override
-  String get themePaletteBerryLabel => 'Framboos';
+  String get themePaletteNordLabel => 'Nord';
 
   @override
-  String get themePaletteSandLabel => 'Zandsteen';
+  String get themePaletteGruvboxLabel => 'Gruvbox';
 
   @override
   String get themePaletteDeviceLabel => 'Apparaatkleuren';
@@ -9921,16 +9921,16 @@ final class _CoreStringsPl extends CoreStrings {
   String get themePaletteTangerineLabel => 'Mandarynka';
 
   @override
-  String get themePaletteOceanLabel => 'Błękit oceanu';
+  String get themePaletteGitHubLabel => 'GitHub';
 
   @override
-  String get themePaletteJadeLabel => 'Jadeit';
+  String get themePaletteSolarizedLabel => 'Solarized';
 
   @override
-  String get themePaletteBerryLabel => 'Malina';
+  String get themePaletteNordLabel => 'Nord';
 
   @override
-  String get themePaletteSandLabel => 'Piaskowiec';
+  String get themePaletteGruvboxLabel => 'Gruvbox';
 
   @override
   String get themePaletteDeviceLabel => 'Kolory urządzenia';
@@ -10810,16 +10810,16 @@ final class _CoreStringsRu extends CoreStrings {
   String get themePaletteTangerineLabel => 'Мандариновая';
 
   @override
-  String get themePaletteOceanLabel => 'Океан';
+  String get themePaletteGitHubLabel => 'GitHub';
 
   @override
-  String get themePaletteJadeLabel => 'Нефрит';
+  String get themePaletteSolarizedLabel => 'Solarized';
 
   @override
-  String get themePaletteBerryLabel => 'Малина';
+  String get themePaletteNordLabel => 'Nord';
 
   @override
-  String get themePaletteSandLabel => 'Песчаник';
+  String get themePaletteGruvboxLabel => 'Gruvbox';
 
   @override
   String get themePaletteDeviceLabel => 'Цвета устройства';
@@ -11699,16 +11699,16 @@ final class _CoreStringsSk extends CoreStrings {
   String get themePaletteTangerineLabel => 'Mandarínková';
 
   @override
-  String get themePaletteOceanLabel => 'Oceánska modrá';
+  String get themePaletteGitHubLabel => 'GitHub';
 
   @override
-  String get themePaletteJadeLabel => 'Nefritová zelená';
+  String get themePaletteSolarizedLabel => 'Solarized';
 
   @override
-  String get themePaletteBerryLabel => 'Malinová';
+  String get themePaletteNordLabel => 'Nord';
 
   @override
-  String get themePaletteSandLabel => 'Pieskovec';
+  String get themePaletteGruvboxLabel => 'Gruvbox';
 
   @override
   String get themePaletteDeviceLabel => 'Farby zariadenia';
@@ -12588,16 +12588,16 @@ final class _CoreStringsZh extends CoreStrings {
   String get themePaletteTangerineLabel => '橘色';
 
   @override
-  String get themePaletteOceanLabel => '深海蓝';
+  String get themePaletteGitHubLabel => 'GitHub';
 
   @override
-  String get themePaletteJadeLabel => '翡翠绿';
+  String get themePaletteSolarizedLabel => 'Solarized';
 
   @override
-  String get themePaletteBerryLabel => '莓果红';
+  String get themePaletteNordLabel => 'Nord';
 
   @override
-  String get themePaletteSandLabel => '暖砂岩';
+  String get themePaletteGruvboxLabel => 'Gruvbox';
 
   @override
   String get themePaletteDeviceLabel => '设备颜色';
@@ -13477,16 +13477,16 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get themePaletteTangerineLabel => '橘色';
 
   @override
-  String get themePaletteOceanLabel => '深海藍';
+  String get themePaletteGitHubLabel => 'GitHub';
 
   @override
-  String get themePaletteJadeLabel => '翡翠綠';
+  String get themePaletteSolarizedLabel => 'Solarized';
 
   @override
-  String get themePaletteBerryLabel => '莓果紅';
+  String get themePaletteNordLabel => 'Nord';
 
   @override
-  String get themePaletteSandLabel => '暖砂岩';
+  String get themePaletteGruvboxLabel => 'Gruvbox';
 
   @override
   String get themePaletteDeviceLabel => '裝置顏色';

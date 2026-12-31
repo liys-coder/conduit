@@ -1769,10 +1769,10 @@
   "chatLeftSpace": "Lewy margines",
   "chatRightSpace": "Prawy margines",
   "chatResetReading": "Przywróć rozmiary i marginesy",
-  "themePaletteOceanLabel": "Błękit oceanu",
-  "themePaletteJadeLabel": "Jadeit",
-  "themePaletteBerryLabel": "Malina",
-  "themePaletteSandLabel": "Piaskowiec",
+  "themePaletteGitHubLabel": "GitHub",
+  "themePaletteSolarizedLabel": "Solarized",
+  "themePaletteNordLabel": "Nord",
+  "themePaletteGruvboxLabel": "Gruvbox",
   "themePaletteTangerineLabel": "Mandarynka",
   "@themePaletteTangerineLabel": {
     "description": "Palette name for Tangerine colors."

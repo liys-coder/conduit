@@ -10,10 +10,10 @@ void main() {
         't3_chat',
         'catppuccin',
         'tangerine',
-        'ocean',
-        'jade',
-        'berry',
-        'sand',
+        'github',
+        'solarized',
+        'nord',
+        'gruvbox',
       ]);
       expect(kDefaultPalette.id, 'conduit');
     });
@@ -44,7 +44,7 @@ void main() {
     });
 
     test('reading palettes meet 4.5:1 across text and surface pairs', () {
-      for (final id in ['ocean', 'jade', 'berry', 'sand']) {
+      for (final id in ['github', 'solarized', 'nord', 'gruvbox']) {
         final palette = paletteById(id);
         for (final v in [palette.light, palette.dark]) {
           for (final (fg, bg) in [

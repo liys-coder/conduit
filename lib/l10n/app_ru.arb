@@ -878,10 +878,10 @@
   "chatLeftSpace": "Отступ слева",
   "chatRightSpace": "Отступ справа",
   "chatResetReading": "Сбросить размеры и отступы",
-  "themePaletteOceanLabel": "Океан",
-  "themePaletteJadeLabel": "Нефрит",
-  "themePaletteBerryLabel": "Малина",
-  "themePaletteSandLabel": "Песчаник",
+  "themePaletteGitHubLabel": "GitHub",
+  "themePaletteSolarizedLabel": "Solarized",
+  "themePaletteNordLabel": "Nord",
+  "themePaletteGruvboxLabel": "Gruvbox",
   "themePaletteTangerineLabel": "Мандариновая",
   "@themePaletteTangerineLabel": {
     "description": "Palette name for Tangerine colors."

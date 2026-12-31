@@ -1485,10 +1485,10 @@
   "chatLeftSpace": "Ľavý okraj",
   "chatRightSpace": "Pravý okraj",
   "chatResetReading": "Obnoviť veľkosti a okraje",
-  "themePaletteOceanLabel": "Oceánska modrá",
-  "themePaletteJadeLabel": "Nefritová zelená",
-  "themePaletteBerryLabel": "Malinová",
-  "themePaletteSandLabel": "Pieskovec",
+  "themePaletteGitHubLabel": "GitHub",
+  "themePaletteSolarizedLabel": "Solarized",
+  "themePaletteNordLabel": "Nord",
+  "themePaletteGruvboxLabel": "Gruvbox",
   "themePaletteTangerineLabel": "Mandarínková",
   "@themePaletteTangerineLabel": {
     "description": "Palette name for Tangerine colors."

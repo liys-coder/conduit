@@ -4120,16 +4120,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final time = renderIndex < messageIds.length
           ? layoutRowByMessageId(messageIds[renderIndex])?.timeLine
           : null;
+      var content = contentOf(renderIndex);
+      if (reading.customInsets) {
+        final question = timeline.messageAtListIndex(renderIndex)?.role == 'user';
+        // The stock bubble already owns its extra left inset and width cap.
+        content = question && !reading.customQuestion
+            ? Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Spacing.inputPadding),
+                child: content,
+              )
+            : ChatMessageInsets(reading: reading, question: question, child: content);
+      }
       return ChatTimelineRow(
         lead: time == null ? null : TranscriptTimeLine(time),
-        child: reading.customInsets
-            ? ChatMessageInsets(
-                reading: reading,
-                question:
-                    timeline.messageAtListIndex(renderIndex)?.role == 'user',
-                child: contentOf(renderIndex),
-              )
-            : contentOf(renderIndex),
+        child: content,
       );
     }
 

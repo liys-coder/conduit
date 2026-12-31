@@ -1928,21 +1928,21 @@
   "@chatResetReading": {
     "description": "Appearance settings. Reset text sizes and margins."
   },
-  "themePaletteOceanLabel": "Ocean blue",
-  "@themePaletteOceanLabel": {
-    "description": "Appearance settings. Ocean blue."
+  "themePaletteGitHubLabel": "GitHub",
+  "@themePaletteGitHubLabel": {
+    "description": "Name of the GitHub inspired reading palette."
   },
-  "themePaletteJadeLabel": "Jade green",
-  "@themePaletteJadeLabel": {
-    "description": "Appearance settings. Jade green."
+  "themePaletteSolarizedLabel": "Solarized",
+  "@themePaletteSolarizedLabel": {
+    "description": "Name of the Solarized inspired reading palette."
   },
-  "themePaletteBerryLabel": "Berry rose",
-  "@themePaletteBerryLabel": {
-    "description": "Appearance settings. Berry rose."
+  "themePaletteNordLabel": "Nord",
+  "@themePaletteNordLabel": {
+    "description": "Name of the Nord inspired reading palette."
   },
-  "themePaletteSandLabel": "Sandstone",
-  "@themePaletteSandLabel": {
-    "description": "Appearance settings. Sandstone."
+  "themePaletteGruvboxLabel": "Gruvbox",
+  "@themePaletteGruvboxLabel": {
+    "description": "Name of the Gruvbox inspired reading palette."
   },
   "themePaletteTangerineLabel": "Tangerine",
   "@themePaletteTangerineLabel": {

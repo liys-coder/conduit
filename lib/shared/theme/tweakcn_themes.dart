@@ -220,10 +220,10 @@ String Function(AppLocalizations) _labelFor(String key) {
     'themePaletteCatppuccinDescription' => (
       l10n,
     ) => l10n.themePaletteCatppuccinDescription,
-    'themePaletteOceanLabel' => (l10n) => l10n.themePaletteOceanLabel,
-    'themePaletteJadeLabel' => (l10n) => l10n.themePaletteJadeLabel,
-    'themePaletteBerryLabel' => (l10n) => l10n.themePaletteBerryLabel,
-    'themePaletteSandLabel' => (l10n) => l10n.themePaletteSandLabel,
+    'themePaletteGitHubLabel' => (l10n) => l10n.themePaletteGitHubLabel,
+    'themePaletteSolarizedLabel' => (l10n) => l10n.themePaletteSolarizedLabel,
+    'themePaletteNordLabel' => (l10n) => l10n.themePaletteNordLabel,
+    'themePaletteGruvboxLabel' => (l10n) => l10n.themePaletteGruvboxLabel,
     'themePaletteTangerineLabel' => (l10n) => l10n.themePaletteTangerineLabel,
     'themePaletteTangerineDescription' => (l10n) =>
       l10n.themePaletteTangerineDescription,
@@ -252,10 +252,10 @@ class TweakcnThemes {
     t3Chat,
     catppuccin,
     tangerine,
-    _byId('ocean'),
-    _byId('jade'),
-    _byId('berry'),
-    _byId('sand'),
+    _byId('github'),
+    _byId('solarized'),
+    _byId('nord'),
+    _byId('gruvbox'),
   ];
 
   static TweakcnThemeDefinition byId(String? id) {

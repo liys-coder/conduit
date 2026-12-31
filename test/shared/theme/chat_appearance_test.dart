@@ -98,7 +98,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: ReadingTheme.apply(
-            AppTheme.light(TweakcnThemes.byId('jade')),
+            AppTheme.light(TweakcnThemes.byId('solarized')),
             reading,
           ),
           home: const ChatMessageInsets(

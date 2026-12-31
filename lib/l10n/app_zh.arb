@@ -872,10 +872,10 @@
   "chatLeftSpace": "左边距",
   "chatRightSpace": "右边距",
   "chatResetReading": "恢复默认字号和边距",
-  "themePaletteOceanLabel": "深海蓝",
-  "themePaletteJadeLabel": "翡翠绿",
-  "themePaletteBerryLabel": "莓果红",
-  "themePaletteSandLabel": "暖砂岩",
+  "themePaletteGitHubLabel": "GitHub",
+  "themePaletteSolarizedLabel": "Solarized",
+  "themePaletteNordLabel": "Nord",
+  "themePaletteGruvboxLabel": "Gruvbox",
   "themePaletteTangerineLabel": "橘色",
   "@themePaletteTangerineLabel": {
     "description": "Palette name for Tangerine colors."

@@ -874,10 +874,10 @@
   "chatLeftSpace": "Linker Rand",
   "chatRightSpace": "Rechter Rand",
   "chatResetReading": "Schriftgrößen und Ränder zurücksetzen",
-  "themePaletteOceanLabel": "Ozeanblau",
-  "themePaletteJadeLabel": "Jadegrün",
-  "themePaletteBerryLabel": "Beerenrot",
-  "themePaletteSandLabel": "Sandstein",
+  "themePaletteGitHubLabel": "GitHub",
+  "themePaletteSolarizedLabel": "Solarized",
+  "themePaletteNordLabel": "Nord",
+  "themePaletteGruvboxLabel": "Gruvbox",
   "themePaletteTangerineLabel": "Mandarine",
   "@themePaletteTangerineLabel": {
     "description": "Palette name for Tangerine colors."

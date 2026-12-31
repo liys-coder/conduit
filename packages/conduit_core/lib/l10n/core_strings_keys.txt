@@ -154,10 +154,10 @@ themePaletteClaudeLabel
 themePaletteT3ChatLabel
 themePaletteCatppuccinLabel
 themePaletteTangerineLabel
-themePaletteOceanLabel
-themePaletteJadeLabel
-themePaletteBerryLabel
-themePaletteSandLabel
+themePaletteGitHubLabel
+themePaletteSolarizedLabel
+themePaletteNordLabel
+themePaletteGruvboxLabel
 themePaletteDeviceLabel
 citationBackground
 citationBackgroundDescription

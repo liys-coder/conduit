@@ -1485,10 +1485,10 @@
   "chatLeftSpace": "左余白",
   "chatRightSpace": "右余白",
   "chatResetReading": "文字サイズと余白をリセット",
-  "themePaletteOceanLabel": "オーシャンブルー",
-  "themePaletteJadeLabel": "翡翠色",
-  "themePaletteBerryLabel": "ベリーローズ",
-  "themePaletteSandLabel": "サンドストーン",
+  "themePaletteGitHubLabel": "GitHub",
+  "themePaletteSolarizedLabel": "Solarized",
+  "themePaletteNordLabel": "Nord",
+  "themePaletteGruvboxLabel": "Gruvbox",
   "themePaletteTangerineLabel": "タンジェリン",
   "@themePaletteTangerineLabel": {
     "description": "Palette name for Tangerine colors."
