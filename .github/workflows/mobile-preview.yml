@@ -12,7 +12,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  source:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.previous.outputs.run }}
+      artifact: ${{ steps.previous.outputs.artifact }}
+    steps:
+      # Allow signing-only changes to reuse the exact previous build. Never
+      # select an arbitrary artifact or skip a rebuild after app changes.
+      - name: Select the previous build for a signing-only push
+        id: previous
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[resign-apk]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          gh api "$api/compare/$BASE...$GITHUB_SHA" |
+            jq -e '.status == "ahead" and (.files | length > 0 and length <= 3) and
+              all(.files[]; (.status == "modified" or .status == "added") and
+              (.filename | test("^\\.github/workflows/(mobile-preview|sign-android|release)\\.yml$")))' >/dev/null
+          previous=$(gh api "$api/actions/workflows/mobile-preview.yml/runs?head_sha=$BASE&event=push&status=success" |
+            jq -e -r --arg ref "$GITHUB_REF_NAME" '.workflow_runs | map(select(.head_branch == $ref)) | first |
+              select(. != null) | "run=\(.id)\nartifact=Conduit-android-\(.run_number)"')
+          echo "$previous" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: source
+    if: needs.source.outputs.run == ''
     strategy:
       fail-fast: false
       matrix:
@@ -64,28 +95,37 @@ jobs:
           cd dist
           zip -qry Conduit-unsigned.ipa Payload
           unzip -tq Conduit-unsigned.ipa
-      - name: Build ARM64 APKs with one temporary signing key for both variants
+      - name: Build unsigned ARM64 APKs
         if: matrix.target == 'android'
         shell: bash
         run: |
           mkdir -p dist
-          pass=$(openssl rand -hex 24)
-          echo "::add-mask::$pass"
-          keytool -genkeypair -keystore "$RUNNER_TEMP/preview.jks" -storepass "$pass" \
-            -alias preview -keypass "$pass" -keyalg RSA -keysize 2048 \
-            -validity 10000 -dname "CN=Conduit Preview"
-          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=preview\nkeyPassword=%s\n' \
-            "$RUNNER_TEMP/preview.jks" "$pass" "$pass" > android/key.properties
           for variant in play foss; do
-            flutter build apk --release --target-platform android-arm64 -P conduitPushVariant="$variant"
-            cp build/app/outputs/flutter-apk/app-release.apk "dist/Conduit-arm64-$variant.apk"
+            flutter build apk --release --split-per-abi --target-platform android-arm64 -P conduitPushVariant="$variant"
+            cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/Conduit-arm64-$variant.apk"
           done
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Conduit-${{ matrix.target }}-${{ github.run_number }}
+          name: ${{ matrix.target == 'android' && 'unsigned-apks' || format('Conduit-ios-{0}', github.run_number) }}
           path: |
             dist/*.apk
             dist/*.ipa
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ matrix.target == 'android' && 1 || 14 }}
+
+  sign:
+    needs: [source, build]
+    if: >-
+      !cancelled() && needs.source.result == 'success' &&
+      (needs.source.outputs.run != '' || needs.build.result == 'success' || needs.build.result == 'failure')
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/sign-android.yml
+    with:
+      source_run: ${{ needs.source.outputs.run || format('{0}', github.run_id) }}
+      artifact: ${{ needs.source.outputs.artifact || 'unsigned-apks' }}
+      output: Conduit-android-${{ github.run_number }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEY_PROPERTIES_BASE64: ${{ secrets.ANDROID_KEY_PROPERTIES_BASE64 }}

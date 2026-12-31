@@ -1,0 +1,93 @@
+name: Sign Android APKs
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        type: string
+        required: true
+      source_run:
+        type: string
+        required: true
+      include_bundle:
+        type: boolean
+        default: false
+      output:
+        type: string
+        default: signed-apks
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: true
+      ANDROID_KEY_PROPERTIES_BASE64:
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  sign:
+    # No checkout, Gradle, project code or caches on the signing runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run }}
+          name: ${{ inputs.artifact }}
+          path: input
+      - name: Sign APKs and verify the pinned certificate
+        env:
+          INCLUDE_BUNDLE: ${{ inputs.include_bundle }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PROPERTIES_B64: ${{ secrets.ANDROID_KEY_PROPERTIES_BASE64 }}
+          EXPECTED: ${{ vars.ANDROID_SIGNING_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ && -n "$KEYSTORE_B64" && -n "$PROPERTIES_B64" ]]
+          keydir=$(mktemp -d "$RUNNER_TEMP/sign.XXXXXXXX")
+          trap 'rm -f "$keydir/key.jks" "$keydir/key.properties"; rmdir "$keydir"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$keydir/key.jks"
+          printf '%s' "$PROPERTIES_B64" | base64 --decode > "$keydir/key.properties"
+          unset KEYSTORE_B64 PROPERTIES_B64
+          alias_name=$(sed -n 's/^keyAlias=//p' "$keydir/key.properties")
+          STORE_PASS=$(sed -n 's/^storePassword=//p' "$keydir/key.properties")
+          KEY_PASS=$(sed -n 's/^keyPassword=//p' "$keydir/key.properties")
+          [[ -n "$alias_name" && -n "$STORE_PASS" && -n "$KEY_PASS" ]]
+          echo "::add-mask::$STORE_PASS"
+          echo "::add-mask::$KEY_PASS"
+          signer=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          mkdir signed
+          mapfile -d '' apks < <(find input -type f -name '*.apk' -print0)
+          (( ${#apks[@]} > 0 )) || { echo 'No APKs found'; exit 1; }
+          for apk in "${apks[@]}"; do
+            dest="signed/${apk#input/}"
+            mkdir -p "$(dirname "$dest")"
+            STORE_PASS="$STORE_PASS" KEY_PASS="$KEY_PASS" "$signer" sign \
+              --ks "$keydir/key.jks" --ks-key-alias "$alias_name" \
+              --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --v4-signing-enabled false \
+              --out "$dest" "$apk"
+            report=$("$signer" verify --print-certs "$dest")
+            actual=$(sed -n 's/.*certificate SHA-256 digest: //p' <<< "$report" | sort -u)
+            [[ "$actual" == "$EXPECTED" ]] || { echo 'Unexpected signing certificate'; exit 1; }
+            echo "Verified certificate SHA-256 $actual"
+          done
+          if [[ "$INCLUDE_BUNDLE" == true ]]; then
+            bundle=input/app-release.aab
+            test -f "$bundle"
+            STORE_PASS="$STORE_PASS" KEY_PASS="$KEY_PASS" jarsigner \
+              -keystore "$keydir/key.jks" -storepass:env STORE_PASS -keypass:env KEY_PASS \
+              -signedjar signed/app-release.aab "$bundle" "$alias_name"
+            jarsigner -verify signed/app-release.aab
+            actual=$(keytool -J-Duser.language=en -printcert -jarfile signed/app-release.aab |
+              awk '/SHA256:/ {print $2}' | tr -d ':' | tr 'A-F' 'a-f')
+            [[ "$actual" == "$EXPECTED" ]] || { echo 'Unexpected bundle certificate'; exit 1; }
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.output }}
+          path: signed/
+          if-no-files-found: error
+          retention-days: 14
