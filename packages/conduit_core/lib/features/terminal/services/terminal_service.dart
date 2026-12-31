@@ -942,6 +942,9 @@ class TerminalService with _TerminalShellsApi {
     Future<TerminalFileReadResult> preview(String route) =>
         _previewFile(server, route, filePath, known, sessionScopeId);
 
+    if (const {'.docx', '.pptx'}.contains(p.extension(filePath).toLowerCase())) {
+      return _previewFile(server, 'view', filePath, known, sessionScopeId, office: true);
+    }
     if (filePath.toLowerCase().endsWith('.pdf')) {
       final file = await preview('view');
       final bytes = file.bytes;
@@ -1030,8 +1033,9 @@ class TerminalService with _TerminalShellsApi {
     String route,
     String filePath,
     String? known,
-    String sessionScopeId,
-  ) async {
+    String sessionScopeId, {
+    bool office = false,
+  }) async {
     final cancel = CancelToken();
     final Response<dynamic> response;
     try {
@@ -1041,6 +1045,7 @@ class TerminalService with _TerminalShellsApi {
         filePath,
         sessionScopeId,
         ResponseType.stream,
+        office: office,
         cancelToken: cancel,
       );
     } catch (_) {
@@ -1115,8 +1120,9 @@ class TerminalService with _TerminalShellsApi {
     String sessionScopeId,
     ResponseType responseType, {
     CancelToken? cancelToken,
+    bool office = false,
   }) {
-    final query = <String, dynamic>{'path': filePath};
+    final query = <String, dynamic>{'path': filePath, if (office) 'preview': true};
     return server.isSystem
         ? _requestSystem(
             server,
