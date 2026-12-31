@@ -1,0 +1,91 @@
+name: Mobile preview
+on:
+  push:
+    branches: [feature/mobile-appearance]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: android
+          - os: xcode-27
+            target: ios
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - uses: actions/setup-java@v5
+        if: matrix.target == 'android'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: 3.50.4
+          cache: true
+      - name: Generate application and package sources
+        shell: bash
+        run: |
+          flutter pub get
+          for dir in packages/* apps/* .; do
+            if [ -f "$dir/pubspec.yaml" ] && grep -q '^  build_runner:' "$dir/pubspec.yaml"; then
+              (cd "$dir" && dart run build_runner build)
+            fi
+          done
+      - name: Build unsigned IPA
+        if: matrix.target == 'ios'
+        env:
+          XCODE_XCCONFIG_FILE: ${{ github.workspace }}/ios/Flutter/ArmOnly.xcconfig
+        run: |
+          native/tailscale/ensure_ios.sh
+          flutter build ios --release --no-codesign
+          dart tool/check_ios_build_has_no_native_screens.dart build/ios/Release-iphoneos/Runner.app
+          mkdir -p dist/Payload
+          cp -R build/ios/Release-iphoneos/Runner.app dist/Payload/
+          cd dist
+          zip -qry Conduit-unsigned.ipa Payload
+          unzip -tq Conduit-unsigned.ipa
+      - name: Build ARM64 APKs with one temporary signing key for both variants
+        if: matrix.target == 'android'
+        shell: bash
+        run: |
+          mkdir -p dist
+          pass=$(openssl rand -hex 24)
+          echo "::add-mask::$pass"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/preview.jks" -storepass "$pass" \
+            -alias preview -keypass "$pass" -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Conduit Preview"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=preview\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/preview.jks" "$pass" "$pass" > android/key.properties
+          for variant in play foss; do
+            flutter build apk --release --target-platform android-arm64 -P conduitPushVariant="$variant"
+            cp build/app/outputs/flutter-apk/app-release.apk "dist/Conduit-arm64-$variant.apk"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Conduit-${{ matrix.target }}-${{ github.run_number }}
+          path: |
+            dist/*.apk
+            dist/*.ipa
+          if-no-files-found: error
+          retention-days: 14
